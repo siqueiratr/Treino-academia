@@ -1,0 +1,35 @@
+# Treino na academia — PWA offline
+
+App pessoal de treino (cargas, repetições e progressão) feito para iPhone/Safari,
+sem dependências externas. Depois da primeira abertura, funciona offline.
+
+## Publicar (GitHub Pages)
+
+1. Crie um repositório e envie **somente os arquivos desta pasta**
+   (`index.html`, `styles.css`, `app.js`, `manifest.webmanifest`, `sw.js`, `icons/`).
+2. No repositório: **Settings → Pages → Deploy from a branch** (branch principal, pasta raiz).
+3. Abra a URL publicada no Safari do iPhone.
+
+> ⚠️ Não envie o arquivo `treino-pwa-backup.json` para o repositório:
+> ele contém o histórico pessoal e o GitHub Pages é público.
+> O código traz só a estrutura da divisão/exercícios, sem sessões.
+
+## Instalar no iPhone
+
+No Safari: **Compartilhar → Adicionar à Tela de Início**.
+O app ganha ícone próprio, abre em tela cheia e funciona offline.
+
+## Dados
+
+- Ficam salvos no aparelho (`localStorage`), sem servidor e sem sincronização.
+- Na primeira abertura, importe o histórico em **Dados → Importar backup (JSON)**,
+  escolhendo o arquivo `treino-pwa-backup.json` guardado no iPhone (app Arquivos).
+- Exporte um backup de vez em quando em **Dados → Exportar backup (JSON)**:
+  se trocar de celular ou apagar o app, é ele que traz o histórico de volta.
+- Importar substitui os dados atuais do aparelho (o app pede confirmação).
+
+## Atualizar o app
+
+Edite os arquivos, incremente `CACHE_VERSION` em `sw.js` (ex.: `treino-pwa-v2`)
+e publique de novo. Na próxima abertura com internet, o celular baixa a versão nova;
+os dados salvos não são apagados.
