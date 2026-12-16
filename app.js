@@ -183,8 +183,10 @@ function renderBanner() {
       "<p>Registre cada exercício ao terminar e use o cronômetro de descanso entre as séries.</p>";
   }
   if (state.sessions.length === 0) {
-    html += "<p style=\"margin-top:10px\">Este aparelho ainda não tem seu histórico. Importe o arquivo de backup uma vez para trazer suas sessões.</p>" +
-      "<button class=\"btn btn-primario\" type=\"button\" id=\"banner-importar\">Importar meu histórico</button>";
+    html += "<p style=\"margin-top:10px\"><strong>Versão offline do Treino.</strong> Este aparelho ainda não tem seu histórico: " +
+      "vá em <strong>Dados → Importar backup</strong> e selecione o arquivo de backup uma vez para trazer suas sessões. " +
+      "Depois disso, tudo fica salvo neste celular e funciona sem internet.</p>" +
+      "<button class=\"btn btn-primario\" type=\"button\" id=\"banner-importar\">Ir para Dados e importar</button>";
   }
   el.innerHTML = html;
   const btn = $("#banner-importar");
@@ -215,7 +217,7 @@ function sparkline(exercicio) {
     return x.toFixed(1) + "," + y.toFixed(1);
   }).join(" ");
   return "<svg class=\"spark\" viewBox=\"0 0 100 56\" preserveAspectRatio=\"none\" aria-label=\"Evolução de carga\">" +
-    "<polyline points=\"" + coords + "\" fill=\"none\" stroke=\"#ffb020\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/></svg>";
+    "<polyline points=\"" + coords + "\" fill=\"none\" stroke=\"#178a4c\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/></svg>";
 }
 
 function renderExercicios() {
@@ -344,7 +346,24 @@ function montarReps(quantidade, valores) {
     input.placeholder = "reps";
     if (valores && valores[i] != null) input.value = valores[i];
     input.addEventListener("input", atualizarSugestaoForm);
-    div.appendChild(input);
+    const stepper = document.createElement("div");
+    stepper.className = "stepper stepper-rep";
+    const menos = document.createElement("button");
+    menos.type = "button"; menos.className = "step-btn"; menos.textContent = "−";
+    menos.setAttribute("aria-label", "Diminuir repetições da série " + (i + 1));
+    menos.addEventListener("click", () => {
+      input.value = Math.max(0, (Number(input.value) || 0) - 1);
+      atualizarSugestaoForm();
+    });
+    const mais = document.createElement("button");
+    mais.type = "button"; mais.className = "step-btn"; mais.textContent = "+";
+    mais.setAttribute("aria-label", "Aumentar repetições da série " + (i + 1));
+    mais.addEventListener("click", () => {
+      input.value = Math.min(99, (Number(input.value) || 0) + 1);
+      atualizarSugestaoForm();
+    });
+    stepper.append(menos, input, mais);
+    div.appendChild(stepper);
     wrap.appendChild(div);
   }
 }
@@ -363,6 +382,41 @@ function atualizarSugestaoForm() {
     : "";
 }
 
+let decisaoSelecionada = "";
+let porLadoSelecionado = false;
+let pcSelecionado = false;
+function pintarDecisao() {
+  document.querySelectorAll("#f-decisao-botoes .decisao").forEach((b) => {
+    const ativa = b.dataset.decisao === decisaoSelecionada;
+    b.classList.toggle("ativa", ativa);
+    b.setAttribute("aria-pressed", ativa ? "true" : "false");
+  });
+  $("#f-decisao-auto").textContent = decisaoSelecionada
+    ? "Decisão: " + DECISAO_TXT[decisaoSelecionada] + " (toque de novo para voltar ao automático)."
+    : "Sem seleção: decisão automática pela sua regra.";
+}
+function pintarToggles() {
+  const pl = $("#f-porlado"), pc = $("#f-pc");
+  pl.classList.toggle("ativa", porLadoSelecionado);
+  pl.setAttribute("aria-pressed", porLadoSelecionado ? "true" : "false");
+  pc.classList.toggle("ativa", pcSelecionado);
+  pc.setAttribute("aria-pressed", pcSelecionado ? "true" : "false");
+}
+document.querySelectorAll("#f-decisao-botoes .decisao").forEach((b) =>
+  b.addEventListener("click", () => {
+    decisaoSelecionada = decisaoSelecionada === b.dataset.decisao ? "" : b.dataset.decisao;
+    if (decisaoSelecionada === "PC") pcSelecionado = true;
+    pintarDecisao(); pintarToggles();
+  }));
+$("#f-porlado").addEventListener("click", () => { porLadoSelecionado = !porLadoSelecionado; pintarToggles(); });
+$("#f-pc").addEventListener("click", () => { pcSelecionado = !pcSelecionado; pintarToggles(); });
+document.querySelectorAll("[data-carga-delta]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const campo = $("#f-carga");
+    const atual = Number(String(campo.value).replace(",", ".")) || 0;
+    campo.value = Math.max(0, Math.round((atual + Number(b.dataset.cargaDelta)) * 10) / 10);
+  }));
+
 function abrirForm(exerciseId, sessionId) {
   const ex = exercicioPorId(exerciseId);
   const sessao = sessionId ? state.sessions.find((s) => s.id === sessionId) : null;
@@ -374,10 +428,12 @@ function abrirForm(exerciseId, sessionId) {
   const base = sessao || ultimaRealizada(exerciseId);
   $("#f-carga").value = sessao && sessao.loadKg != null ? sessao.loadKg
     : (!sessao && base && base.loadKg != null ? base.loadKg : "");
-  $("#f-porlado").checked = sessao ? !!sessao.perSide : ex.perSide;
-  $("#f-pc").checked = sessao ? !!sessao.bodyweight : false;
+  porLadoSelecionado = sessao ? !!sessao.perSide : ex.perSide;
+  pcSelecionado = sessao ? !!sessao.bodyweight : false;
+  pintarToggles();
   $("#f-data").value = sessao && sessao.date ? sessao.date : new Date().toISOString().slice(0, 10);
-  $("#f-decisao").value = sessao && sessao.decision ? sessao.decision : "";
+  decisaoSelecionada = sessao && sessao.decision ? sessao.decision : "";
+  pintarDecisao();
   $("#f-obs").value = sessao && sessao.note ? sessao.note : "";
   $("#f-apagar").hidden = !sessao;
   const qtd = sessao && sessao.reps && sessao.reps.length ? sessao.reps.length : ex.targetSets;
@@ -393,6 +449,7 @@ function fecharForm() {
 }
 
 $("#sheet-fechar").addEventListener("click", fecharForm);
+$("#sheet-cancelar").addEventListener("click", fecharForm);
 $("#sheet-backdrop").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) fecharForm();
 });
@@ -411,8 +468,8 @@ $("#form-sessao").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!editando) return;
   const ex = exercicioPorId(editando.exerciseId);
-  const decisaoSel = $("#f-decisao").value;
-  const pc = $("#f-pc").checked || decisaoSel === "PC";
+  const decisaoSel = decisaoSelecionada;
+  const pc = pcSelecionado || decisaoSel === "PC";
   const naoRealizado = decisaoSel === "X";
   const reps = naoRealizado ? [] : repsDoForm().filter((r) => r != null);
   const cargaRaw = $("#f-carga").value.replace(",", ".");
@@ -424,7 +481,7 @@ $("#form-sessao").addEventListener("submit", (e) => {
   const dados = {
     exerciseId: ex.id,
     loadKg: carga,
-    perSide: $("#f-porlado").checked,
+    perSide: porLadoSelecionado,
     bodyweight: pc,
     reps,
     decision: decisao,

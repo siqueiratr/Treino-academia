@@ -6,7 +6,7 @@ sem dependências externas. Depois da primeira abertura, funciona offline.
 ## Publicar (GitHub Pages)
 
 1. Crie um repositório e envie **somente os arquivos desta pasta**
-   (`index.html`, `styles.css`, `app.js`, `manifest.webmanifest`, `sw.js`, `icons/`).
+   (`index.html`, `styles.css`, `app.js`, `manifest.webmanifest`, `sw.js`; os ícones vão embutidos como data URI no HTML/manifest).
 2. No repositório: **Settings → Pages → Deploy from a branch** (branch principal, pasta raiz).
 3. Abra a URL publicada no Safari do iPhone.
 
@@ -30,6 +30,6 @@ O app ganha ícone próprio, abre em tela cheia e funciona offline.
 
 ## Atualizar o app
 
-Edite os arquivos, incremente `CACHE_VERSION` em `sw.js` (ex.: `treino-pwa-v2`)
+Edite os arquivos, incremente `CACHE_VERSION` em `sw.js` (ex.: `treino-pwa-v4`)
 e publique de novo. Na próxima abertura com internet, o celular baixa a versão nova;
 os dados salvos não são apagados.

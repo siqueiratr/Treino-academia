@@ -1,13 +1,12 @@
 // Service worker — Treino na academia (offline após a primeira abertura)
 // Para publicar uma atualização, incremente a versão do cache.
-const CACHE_VERSION = "treino-pwa-v2";
+const CACHE_VERSION = "treino-pwa-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
-  "./manifest.webmanifest",
-  "./icons/apple-touch-icon.png"
+  "./manifest.webmanifest"
 ];
 
 self.addEventListener("install", (event) => {
@@ -32,33 +31,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate") {
-    // Rede primeiro para pegar atualizações; sem rede, serve o app do cache.
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put("./index.html", copy));
-          return res;
-        })
-        .catch(() => caches.match("./index.html"))
-    );
-    return;
-  }
-
-  // Assets: cache primeiro (offline), atualizando em segundo plano.
+  // Rede primeiro para tudo (HTML, CSS, JS, manifest): com internet, o app
+  // sempre pega a versão nova; sem rede, serve do cache (offline).
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const network = fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(request)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(request, { ignoreSearch: true }).then((cached) =>
+          cached || (request.mode === "navigate"
+            ? caches.match("./index.html")
+            : Response.error())
+        )
+      )
   );
 });
