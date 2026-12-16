@@ -98,8 +98,16 @@ function proximoTreinoKey() {
   return "seg";
 }
 function diaInicial() {
-  const hoje = diaHojeKey();
-  return ehDescanso(hoje) ? proximoTreinoKey() : hoje;
+  return diaHojeKey();
+}
+function proximoTreinoApos(key) {
+  const ordem = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"];
+  let i = ordem.indexOf(key);
+  for (let n = 0; n < 7; n++) {
+    i = (i + 1) % 7;
+    if (!ehDescanso(ordem[i])) return ordem[i];
+  }
+  return "seg";
 }
 function diaInfo(key) { return DIAS.find((d) => d.key === key); }
 
@@ -162,6 +170,7 @@ function esc(txt) {
 const $ = (sel) => document.querySelector(sel);
 
 function render() {
+  renderHero();
   renderBanner();
   renderDias();
   renderExercicios();
@@ -169,28 +178,24 @@ function render() {
   renderDados();
 }
 
+function renderHero() {
+  const info = diaInfo(diaSelecionado);
+  const hoje = new Date();
+  $("#hero-data").textContent = hoje.toLocaleDateString("pt-BR",
+    { weekday: "long", day: "numeric", month: "long" });
+  $("#hero-dia").textContent = info.nome;
+  const partes = info.treino.split(" · ");
+  $("#hero-foco").textContent = partes.length > 1 ? partes[1] : partes[0];
+}
+
 function renderBanner() {
-  const hoje = diaHojeKey();
-  const info = diaInfo(hoje);
   const el = $("#banner-hoje");
-  let html;
-  if (ehDescanso(hoje)) {
-    const prox = diaInfo(proximoTreinoKey());
-    html = "<h2>Hoje é descanso (" + info.nome.toLowerCase() + ")</h2>" +
-      "<p>Próximo treino: <strong>" + prox.nome + " · " + prox.treino + "</strong>. Já deixei esse dia aberto abaixo.</p>";
-  } else {
-    html = "<h2>Hoje é " + info.nome.toLowerCase() + " · " + info.treino + "</h2>" +
-      "<p>Registre cada exercício ao terminar e use o cronômetro de descanso entre as séries.</p>";
-  }
-  if (state.sessions.length === 0) {
-    html += "<p style=\"margin-top:10px\"><strong>Versão offline do Treino.</strong> Este aparelho ainda não tem seu histórico: " +
-      "vá em <strong>Dados → Importar backup</strong> e selecione o arquivo de backup uma vez para trazer suas sessões. " +
-      "Depois disso, tudo fica salvo neste celular e funciona sem internet.</p>" +
-      "<button class=\"btn btn-primario\" type=\"button\" id=\"banner-importar\">Ir para Dados e importar</button>";
-  }
-  el.innerHTML = html;
-  const btn = $("#banner-importar");
-  if (btn) btn.addEventListener("click", () => trocarView("dados"));
+  if (state.sessions.length > 0) { el.innerHTML = ""; return; }
+  el.innerHTML = "<p><strong>Versão offline do Treino.</strong> Este aparelho ainda não tem seu histórico: " +
+    "vá em <strong>Dados → Importar backup</strong> e selecione o arquivo de backup uma vez para trazer suas sessões. " +
+    "Depois disso, tudo fica salvo neste celular e funciona sem internet.</p>" +
+    "<button class=\"btn btn-primario\" type=\"button\" id=\"banner-importar\">Ir para Dados e importar</button>";
+  $("#banner-importar").addEventListener("click", () => trocarView("dados"));
 }
 
 function renderDias() {
@@ -211,21 +216,31 @@ function sparkline(exercicio) {
   if (pontos.length < 2) return "";
   const min = Math.min(...pontos), max = Math.max(...pontos);
   const faixa = max - min || 1;
-  const coords = pontos.map((v, i) => {
-    const x = (i / (pontos.length - 1)) * 100;
-    const y = 48 - ((v - min) / faixa) * 40;
-    return x.toFixed(1) + "," + y.toFixed(1);
-  }).join(" ");
+  const pts = pontos.map((v, i) => [
+    (i / (pontos.length - 1)) * 96 + 2,
+    48 - ((v - min) / faixa) * 40
+  ]);
+  const coords = pts.map((pt) => pt[0].toFixed(1) + "," + pt[1].toFixed(1)).join(" ");
+  const ultimo = pts[pts.length - 1];
   return "<svg class=\"spark\" viewBox=\"0 0 100 56\" preserveAspectRatio=\"none\" aria-label=\"Evolução de carga\">" +
-    "<polyline points=\"" + coords + "\" fill=\"none\" stroke=\"#178a4c\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/></svg>";
+    "<polyline points=\"" + coords + "\" fill=\"none\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/>" +
+    "<circle cx=\"" + ultimo[0].toFixed(1) + "\" cy=\"" + ultimo[1].toFixed(1) + "\" r=\"3\" vector-effect=\"non-scaling-stroke\"/></svg>";
 }
 
 function renderExercicios() {
   const wrap = $("#lista-exercicios");
   const info = diaInfo(diaSelecionado);
   if (ehDescanso(diaSelecionado)) {
-    wrap.innerHTML = "<div class=\"card\"><p class=\"vazio\"><strong>" + info.nome + " é descanso.</strong><br>" +
-      "Próximo treino: " + diaInfo(proximoTreinoKey()).nome + " · " + diaInfo(proximoTreinoKey()).treino + ".</p></div>";
+    const prox = diaInfo(proximoTreinoApos(diaSelecionado));
+    wrap.innerHTML = "<div class=\"card descanso-card\">" +
+      "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/></svg>" +
+      "<h3>Dia de descanso</h3>" +
+      "<p>Recuperação também é treino. Próximo: <strong>" + prox.nome + " · " + esc(prox.treino) + "</strong>.</p>" +
+      "<button type=\"button\" class=\"btn btn-primario btn-grande\" data-ver-proximo=\"" + prox.key + "\">Ver treino de " + prox.nome.toLowerCase() + "</button></div>";
+    wrap.querySelector("[data-ver-proximo]").addEventListener("click", (e) => {
+      diaSelecionado = e.currentTarget.dataset.verProximo;
+      render();
+    });
     return;
   }
   const exercicios = state.exercises
@@ -259,7 +274,9 @@ function renderExercicios() {
       "<p class=\"sugestao\">" + sugTxt + "</p>" +
       "<div class=\"acoes-linha\">" +
         "<button type=\"button\" class=\"btn btn-primario btn-registrar\" data-registrar=\"" + ex.id + "\">Registrar S" + proximoNumero(ex.id) + "</button>" +
-        "<button type=\"button\" class=\"btn\" data-timer=\"" + ex.id + "\">⏱ " + esc(ex.restLabel) + "</button>" +
+        "<button type=\"button\" class=\"btn\" data-timer=\"" + ex.id + "\" aria-label=\"Cronômetro de descanso de " + esc(ex.restLabel) + "\">" +
+        "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/></svg>" +
+        esc(ex.restLabel) + "</button>" +
         "<button type=\"button\" class=\"btn\" data-historico=\"" + ex.id + "\">Histórico</button>" +
       "</div>";
     if (historicoAberto.has(ex.id)) {
@@ -385,6 +402,7 @@ function atualizarSugestaoForm() {
 let decisaoSelecionada = "";
 let porLadoSelecionado = false;
 let pcSelecionado = false;
+let naoRealizadoSelecionado = false;
 function pintarDecisao() {
   document.querySelectorAll("#f-decisao-botoes .decisao").forEach((b) => {
     const ativa = b.dataset.decisao === decisaoSelecionada;
@@ -392,8 +410,8 @@ function pintarDecisao() {
     b.setAttribute("aria-pressed", ativa ? "true" : "false");
   });
   $("#f-decisao-auto").textContent = decisaoSelecionada
-    ? "Decisão: " + DECISAO_TXT[decisaoSelecionada] + " (toque de novo para voltar ao automático)."
-    : "Sem seleção: decisão automática pela sua regra.";
+    ? "Decisão: " + DECISAO_TXT[decisaoSelecionada] + "."
+    : "Auto: decisão pela sua regra de progressão.";
 }
 function pintarToggles() {
   const pl = $("#f-porlado"), pc = $("#f-pc");
@@ -404,9 +422,21 @@ function pintarToggles() {
 }
 document.querySelectorAll("#f-decisao-botoes .decisao").forEach((b) =>
   b.addEventListener("click", () => {
-    decisaoSelecionada = decisaoSelecionada === b.dataset.decisao ? "" : b.dataset.decisao;
-    if (decisaoSelecionada === "PC") pcSelecionado = true;
-    pintarDecisao(); pintarToggles();
+    decisaoSelecionada = b.dataset.decisao;
+    pintarDecisao();
+  }));
+function pintarRealizado() {
+  document.querySelectorAll("[data-realizado]").forEach((b) => {
+    const ativa = (b.dataset.realizado === "nao") === naoRealizadoSelecionado;
+    b.classList.toggle("ativa", ativa);
+    b.setAttribute("aria-pressed", ativa ? "true" : "false");
+  });
+  $("#form-campos").classList.toggle("form-desativado", naoRealizadoSelecionado);
+}
+document.querySelectorAll("[data-realizado]").forEach((b) =>
+  b.addEventListener("click", () => {
+    naoRealizadoSelecionado = b.dataset.realizado === "nao";
+    pintarRealizado();
   }));
 $("#f-porlado").addEventListener("click", () => { porLadoSelecionado = !porLadoSelecionado; pintarToggles(); });
 $("#f-pc").addEventListener("click", () => { pcSelecionado = !pcSelecionado; pintarToggles(); });
@@ -432,7 +462,12 @@ function abrirForm(exerciseId, sessionId) {
   pcSelecionado = sessao ? !!sessao.bodyweight : false;
   pintarToggles();
   $("#f-data").value = sessao && sessao.date ? sessao.date : new Date().toISOString().slice(0, 10);
-  decisaoSelecionada = sessao && sessao.decision ? sessao.decision : "";
+  naoRealizadoSelecionado = !!(sessao && (sessao.status === "skipped" || sessao.decision === "X"));
+  pintarRealizado();
+  if (sessao && sessao.decision === "PC") pcSelecionado = true;
+  pintarToggles();
+  decisaoSelecionada = sessao && ["up", "keep", "down", "F"].includes(sessao.decision)
+    ? sessao.decision : "";
   pintarDecisao();
   $("#f-obs").value = sessao && sessao.note ? sessao.note : "";
   $("#f-apagar").hidden = !sessao;
@@ -469,12 +504,12 @@ $("#form-sessao").addEventListener("submit", (e) => {
   if (!editando) return;
   const ex = exercicioPorId(editando.exerciseId);
   const decisaoSel = decisaoSelecionada;
-  const pc = pcSelecionado || decisaoSel === "PC";
-  const naoRealizado = decisaoSel === "X";
+  const pc = pcSelecionado;
+  const naoRealizado = naoRealizadoSelecionado;
   const reps = naoRealizado ? [] : repsDoForm().filter((r) => r != null);
   const cargaRaw = $("#f-carga").value.replace(",", ".");
   const carga = pc || naoRealizado || cargaRaw === "" ? null : Number(cargaRaw);
-  let decisao = decisaoSel || null;
+  let decisao = naoRealizado ? "X" : (decisaoSel || null);
   if (!decisao && reps.length) decisao = sugestao(ex, { reps, status: "done" });
   if (pc && !decisao) decisao = "PC";
 

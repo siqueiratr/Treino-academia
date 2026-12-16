@@ -1,6 +1,6 @@
 // Service worker — Treino na academia (offline após a primeira abertura)
 // Para publicar uma atualização, incremente a versão do cache.
-const CACHE_VERSION = "treino-pwa-v3";
+const CACHE_VERSION = "treino-pwa-v4";
 const ASSETS = [
   "./",
   "./index.html",
