@@ -507,13 +507,38 @@ function render() {
   renderDados();
 }
 
+// Data do dia exibido na semana atual (segunda = início da semana do programa).
+function dataDoDiaNaSemana(key) {
+  const hoje = parseData(hojeISO());
+  const seg = inicioSemana(hoje);
+  const d = new Date(seg.getFullYear(), seg.getMonth(), seg.getDate());
+  d.setDate(d.getDate() + ordemDia(key));
+  return d;
+}
+function focoAbreviado(info) {
+  if (info.rest) return "desc.";
+  const f = chaveNome(info.treino || "");
+  if (f.startsWith("superior")) return "sup.";
+  if (f.startsWith("pernas")) return "pernas";
+  if (f.startsWith("descanso")) return "desc.";
+  const palavra = f.split(" ")[0] || "";
+  return palavra.length > 7 ? palavra.slice(0, 6) + "." : palavra;
+}
 function renderHero() {
   const info = diaInfo(diaSelecionado);
-  const hoje = new Date();
-  $("#hero-data").textContent = hoje.toLocaleDateString("pt-BR",
+  const data = dataDoDiaNaSemana(diaSelecionado);
+  const dataTxt = data.toLocaleDateString("pt-BR",
     { weekday: "long", day: "numeric", month: "long" });
+  $("#hero-data").textContent = (diaSelecionado === diaHojeKey() ? "Hoje · " : "") + dataTxt;
   $("#hero-dia").textContent = info.nome;
-  $("#hero-foco").textContent = info.treino;
+  $("#hero-foco").textContent = info.rest ? "Descanso" : info.treino;
+  if (info.rest) {
+    const prox = diaInfo(proximoTreinoApos(diaSelecionado));
+    $("#hero-sub").textContent = "Dia de descanso · próximo treino: " + prox.nome.toLowerCase();
+  } else {
+    const n = state.exercises.filter((e) => e.dayKey === diaSelecionado).length;
+    $("#hero-sub").textContent = n + (n === 1 ? " exercício" : " exercícios");
+  }
 }
 
 function renderBanner() {
@@ -526,29 +551,17 @@ function renderBanner() {
   $("#banner-importar").addEventListener("click", () => trocarView("guia"));
 }
 
+const ICONE_BALANCA = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3v3\"/><path d=\"M5 21a9 9 0 1 1 14 0z\"/><path d=\"M12 12l3.5-3.5\"/></svg>";
 function renderPesoHoje() {
   const el = $("#peso-hoje");
   const ultimo = ultimoPeso();
   const hoje = hojeISO();
-  let texto, rotulo;
-  if (ultimo && ultimo.date === hoje) {
-    texto = "<strong>Peso de hoje: " + fmtKg(ultimo.kg) + "</strong>";
-    rotulo = "Atualizar";
-  } else if (ultimo) {
-    const dias = diasEntre(parseData(ultimo.date), parseData(hoje));
-    texto = "<strong>Último peso: " + fmtKg(ultimo.kg) + "</strong> <span class=\"muted\">" +
-      fmtData(ultimo.date) + (dias > 0 ? " · há " + dias + (dias === 1 ? " dia" : " dias") : "") + "</span>";
-    rotulo = "Registrar peso de hoje";
-  } else {
-    texto = "<strong>Peso corporal</strong> <span class=\"muted\">registre pra acompanhar a evolução</span>";
-    rotulo = "Registrar peso";
-  }
-  const v7 = variacaoPeso(7);
-  const chip = v7 != null ? "<span class=\"selo " + (v7 <= 0 ? "up" : "down") + "\">7 dias: " + fmtVariacao(v7) + "</span>" : "";
-  el.innerHTML = "<div class=\"peso-atalho\"><div>" + texto + "</div>" + chip +
-    "<button type=\"button\" class=\"btn btn-primario btn-pilula\" id=\"btn-peso-hoje\">" + rotulo + "</button></div>";
+  const deHoje = ultimo && ultimo.date === hoje ? ultimo : null;
+  el.innerHTML = "<button type=\"button\" class=\"btn-peso-inline\" id=\"btn-peso-hoje\">" +
+    ICONE_BALANCA + "<span>Registrar peso</span>" +
+    (deHoje ? "<strong>" + fmtKg(deHoje.kg) + "</strong>" : "") + "</button>";
   $("#btn-peso-hoje").addEventListener("click", () =>
-    abrirPeso(ultimo && ultimo.date === hoje ? ultimo.id : null));
+    abrirPeso(deHoje ? deHoje.id : null));
 }
 
 function renderDias() {
@@ -556,29 +569,38 @@ function renderDias() {
   nav.innerHTML = DIAS.map((d) => {
     const info = diaInfo(d.key);
     return "<button type=\"button\" class=\"dia-btn" + (d.key === diaSelecionado ? " ativa" : "") +
-    (d.key === diaHojeKey() ? " hoje" : "") + "\" data-dia=\"" + d.key + "\">" +
-    d.curto + "<small>" + esc(info.rest ? "Descanso" : info.treino.split(" · ")[0]) + "</small></button>";
+    (d.key === diaHojeKey() ? " hoje" : "") + "\" data-dia=\"" + d.key + "\" aria-label=\"" +
+    d.nome + (info.rest ? " · descanso" : " · " + esc(info.treino)) + "\">" +
+    "<span class=\"dia-curto\">" + d.curto.toUpperCase() + "</span><small>" + esc(focoAbreviado(info)) + "</small></button>";
   }).join("");
   nav.querySelectorAll("[data-dia]").forEach((b) =>
     b.addEventListener("click", () => { diaSelecionado = b.dataset.dia; render(); }));
 }
 
 function sparkline(exercicio) {
-  const pontos = sessoesDo(exercicio.id)
-    .filter((s) => s.loadKg != null && s.status !== "skipped")
-    .map((s) => s.loadKg);
-  if (pontos.length < 2) return "";
-  const min = Math.min(...pontos), max = Math.max(...pontos);
+  const sessoes = sessoesDo(exercicio.id)
+    .filter((s) => s.loadKg != null && s.status !== "skipped");
+  if (sessoes.length < 2) return "";
+  const valores = sessoes.map((s) => s.loadKg);
+  const min = Math.min(...valores), max = Math.max(...valores);
   const faixa = max - min || 1;
-  const pts = pontos.map((v, i) => [
-    (i / (pontos.length - 1)) * 96 + 2,
-    48 - ((v - min) / faixa) * 40
+  const W = 320, X0 = 10, X1 = W - 10, Y0 = 8, Y1 = 38;
+  const pts = sessoes.map((s, i) => [
+    X0 + (i / (sessoes.length - 1)) * (X1 - X0),
+    Y1 - ((s.loadKg - min) / faixa) * (Y1 - Y0)
   ]);
   const coords = pts.map((pt) => pt[0].toFixed(1) + "," + pt[1].toFixed(1)).join(" ");
   const ultimo = pts[pts.length - 1];
-  return "<svg class=\"spark\" viewBox=\"0 0 100 56\" preserveAspectRatio=\"none\" aria-label=\"Evolução de carga\">" +
-    "<polyline points=\"" + coords + "\" fill=\"none\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"/>" +
-    "<circle cx=\"" + ultimo[0].toFixed(1) + "\" cy=\"" + ultimo[1].toFixed(1) + "\" r=\"3\" vector-effect=\"non-scaling-stroke\"/></svg>";
+  const passo = sessoes.length <= 8 ? 1 : Math.ceil(sessoes.length / 8);
+  const rotulos = sessoes.map((s, i) => {
+    if (i % passo !== 0 && i !== sessoes.length - 1) return "";
+    return "<text x=\"" + pts[i][0].toFixed(1) + "\" y=\"52\" text-anchor=\"middle\" class=\"spark-rotulo\">S" +
+      numeroExibicao(s) + "</text>";
+  }).join("");
+  return "<svg class=\"spark\" viewBox=\"0 0 " + W + " 56\" aria-label=\"Evolução de carga\">" +
+    "<polyline points=\"" + coords + "\" fill=\"none\" stroke-width=\"2\"/>" +
+    "<circle cx=\"" + ultimo[0].toFixed(1) + "\" cy=\"" + ultimo[1].toFixed(1) + "\" r=\"3.5\"/>" +
+    rotulos + "</svg>";
 }
 
 
@@ -633,117 +655,148 @@ function resumoTextoDoDia(exercicios) {
   return linhas.join("\n");
 }
 
-function renderExercicios() {
-  const wrap = $("#lista-exercicios");
-  const info = diaInfo(diaSelecionado);
-  if (ehDescanso(diaSelecionado)) {
-    const prox = diaInfo(proximoTreinoApos(diaSelecionado));
-    wrap.innerHTML = "<div class=\"card descanso-card\">" +
-      "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/></svg>" +
-      "<h3>Dia de descanso</h3>" +
-      "<p>Recuperação também é treino. Próximo: <strong>" + prox.nome + " · " + esc(prox.treino) + "</strong>.</p>" +
-      "<button type=\"button\" class=\"btn btn-primario btn-grande\" data-ver-proximo=\"" + prox.key + "\">Ver treino de " + prox.nome.toLowerCase() + "</button></div>";
-    wrap.querySelector("[data-ver-proximo]").addEventListener("click", (e) => {
-      diaSelecionado = e.currentTarget.dataset.verProximo;
-      render();
-    });
-    return;
+const ICONE_LAPIS = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z\"/></svg>";
+const ICONE_MAIS = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14\"/><path d=\"M5 12h14\"/></svg>";
+const ICONE_TIMER = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"/><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"/><circle cx=\"12\" cy=\"14\" r=\"8\"/></svg>";
+const ICONE_CHEVRON = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg>";
+const ICONE_TROFEU = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 9H4.5a2.5 2.5 0 0 1 0-5H6\"/><path d=\"M18 9h1.5a2.5 2.5 0 0 0 0-5H18\"/><path d=\"M4 22h16\"/><path d=\"M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22\"/><path d=\"M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22\"/><path d=\"M18 2H6v7a6 6 0 0 0 12 0V2Z\"/></svg>";
+
+function fmtDataSessaoCurta(sessao) {
+  const d = dataEfetivaSessao(sessao);
+  if (!d) return "";
+  const dias = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+  const meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  return dias[d.getDay()] + " " + d.getDate() + " de " + meses[d.getMonth()] + ".";
+}
+function chipDecisao(prog) {
+  if (!prog || !prog.decisao) return "";
+  if (prog.decisao === "up") return "<span class=\"chip-decisao up\">↑ Subir carga · topo 2/2</span>";
+  if (prog.confirmacao === 1) return "<span class=\"chip-decisao conf1\">= Topo 1/2 · confirme</span>";
+  if (prog.decisao === "down") return "<span class=\"chip-decisao down\">↓ Reduzir carga · sugestão</span>";
+  return "<span class=\"chip-decisao keep\">= Manter carga · sugestão</span>";
+}
+function cartaoExercicio(ex, proximoId) {
+  const listaEx = sessoesDo(ex.id);
+  const ultima = listaEx.length ? listaEx[listaEx.length - 1] : null;
+  const feita = ultimaRealizada(ex.id);
+  const prog = feita ? estadoProgressao(ex, feita) : { decisao: null, confirmacao: 0 };
+  const deHoje = sessoesDeHojeDoDia([ex]);
+  const statusHoje = deHoje.length
+    ? (deHoje[deHoje.length - 1].status === "skipped"
+      ? "<span class=\"chip-status pulado\">X pulado</span>"
+      : "<span class=\"chip-status feito\">✓ feito</span>")
+    : "";
+  const ehProximo = proximoId != null && Number(ex.id) === Number(proximoId);
+  let cargaHtml;
+  if (!ultima) {
+    cargaHtml = "<span class=\"carga-grande\">Sem registro</span>";
+  } else if (ultima.status === "skipped" || ultima.decision === "X") {
+    cargaHtml = "<span class=\"carga-grande\">X <span class=\"carga-reps\">não realizado</span></span>";
+  } else {
+    cargaHtml = "<span class=\"carga-grande\">" + esc(fmtCarga(ultima)) +
+      (ultima.reps && ultima.reps.length ? " <span class=\"carga-reps\">" + ultima.reps.join("/") + "</span>" : "") + "</span>";
   }
-  const exercicios = state.exercises
-    .filter((e) => e.dayKey === diaSelecionado)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const metaPartes = [
+    ex.targetSets + "x" + ex.repMin + "-" + ex.repMax + " · descanso " + esc(ex.restLabel),
+    ultima
+      ? rotuloSessao(ultima) + " · " + fmtDataSessaoCurta(ultima) + " · Semana " + semanaSessao(ultima)
+      : "nenhuma sessão ainda"
+  ].filter(Boolean);
+  const histAberto = historicoAberto.has(ex.id);
+  let html = "<article class=\"card" + (ehProximo ? " proximo" : "") + "\" data-exercicio-id=\"" + ex.id + "\">" +
+    "<div class=\"ex-cabecalho\">" +
+      "<h3 class=\"ex-nome\">" + esc(ex.name) + statusHoje + "</h3>" +
+      "<button type=\"button\" class=\"btn-lapis\" data-ex-editar=\"" + ex.id + "\" aria-label=\"Editar " + esc(ex.name) + "\">" + ICONE_LAPIS + "</button>" +
+    "</div>" +
+    "<div class=\"carga-linha-grande\">" + cargaHtml + chipDecisao(prog) + "</div>" +
+    "<p class=\"ex-meta-linha\">" + metaPartes.join(" · ") + "</p>" +
+    "<div class=\"acoes-linha ex-acoes\">" +
+      "<button type=\"button\" class=\"btn btn-primario btn-registrar\" data-registrar=\"" + ex.id + "\">" + ICONE_MAIS + "Registrar S" + proximoNumero(ex.id) + "</button>" +
+      "<button type=\"button\" class=\"btn btn-timer-ex\" data-timer=\"" + ex.id + "\" aria-label=\"Cronômetro de descanso de " + esc(ex.restLabel) + "\">" + ICONE_TIMER + esc(ex.restLabel) + "</button>" +
+      "<button type=\"button\" class=\"btn-texto" + (histAberto ? " aberta" : "") + "\" data-historico=\"" + ex.id + "\" aria-expanded=\"" + (histAberto ? "true" : "false") + "\">Histórico (" + listaEx.length + ")" + ICONE_CHEVRON + "</button>" +
+    "</div>";
+  if (histAberto) {
+    const lista = listaEx.slice().reverse();
+    html += "<div class=\"historico\"><h4>Histórico</h4>" + sparkline(ex);
+    if (!lista.length) html += "<p class=\"vazio\">Nenhuma sessão ainda.</p>";
+    for (const s of lista) {
+      html += "<div class=\"hist-item\"><div><strong>" + rotuloSessao(s) + "</strong> · " + esc(fmtSessao(s)) +
+        (s.date ? " <span class=\"muted\">" + fmtData(s.date) + "</span>" : "") +
+        (s.note ? "<span class=\"obs\">" + esc(s.note) + "</span>" : "") +
+        (s.rawText ? "<span class=\"obs\">Original: " + esc(s.rawText) + "</span>" : "") +
+        "</div><button type=\"button\" class=\"btn-lapis\" data-editar=\"" + s.exerciseId + ":" + s.id + "\" aria-label=\"Editar sessão " + rotuloSessao(s) + "\">" + ICONE_LAPIS + "</button></div>";
+    }
+    html += "</div>";
+  }
+  html += "</article>";
+  return html;
+}
+function listaExerciciosHtml(exercicios, proximoId) {
   let grupoAtual = null;
   let html = "";
-  // Barra de progresso do treino de hoje + resumo ao concluir
-  let proximoId = null;
-  if (diaSelecionado === diaHojeKey() && exercicios.length) {
-    const deHoje = sessoesDeHojeDoDia(exercicios);
-    const feitos = new Set(deHoje.filter((s) => s.status !== "skipped").map((s) => Number(s.exerciseId))).size;
-    const resolvidos = new Set(deHoje.map((s) => Number(s.exerciseId))).size;
-    const pendentes = exerciciosPendentesHoje(exercicios);
-    const proximo = pendentes.find((e) => Number(e.id) === Number(destaqueProximoId)) || pendentes[0] || null;
-    proximoId = proximo ? Number(proximo.id) : null;
-    const pct = Math.round((resolvidos / exercicios.length) * 100);
-    html += "<div class=\"progresso-dia\"><div class=\"progresso-dia-topo\"><strong>Treino de hoje</strong>" +
-      "<span>" + resolvidos + "/" + exercicios.length + " exercícios</span></div>" +
-      "<div class=\"progresso-barra\"><div style=\"width:" + pct + "%\"></div></div></div>";
-    if (deHoje.length) {
-      const vol = deHoje.reduce((a, s) => a + volumeSessao(s), 0);
-      const series = deHoje.reduce((a, s) => a + (s.reps ? s.reps.length : 0), 0);
-      const completo = resolvidos >= exercicios.length;
-      const recs = completo ? recordesDoDia(exercicios) : [];
-      html += "<div class=\"card resumo-hoje\"><strong>" +
-        (completo ? "Treino de hoje concluído ✓" : "Treino de hoje em andamento") + "</strong>" +
-        "<span>" + feitos + "/" + exercicios.length + " exercícios · " + series + " séries · volume " + fmtVolume(vol) + "</span>" +
-        (recs.length ? "<span>Recordes do dia: " + recs.map((r) => esc(r.nome) + " " + fmtKgCurto(r.kg) + "kg" + (r.perSide ? " c" : "")).join(" · ") + "</span>" : "") +
-        (completo ? "<button type=\"button\" class=\"btn btn-mini\" data-copiar-resumo>Copiar resumo</button>" : "") +
-        "</div>";
-    }
-  }
   for (const ex of exercicios) {
     if (ex.groupName !== grupoAtual) {
       grupoAtual = ex.groupName;
       html += "<h3 class=\"grupo-titulo\">" + esc(grupoAtual) + "</h3>";
     }
-    const listaEx = sessoesDo(ex.id);
-    const ultima = listaEx.length ? listaEx[listaEx.length - 1] : null;
-    const feita = ultimaRealizada(ex.id);
-    const prog = feita ? estadoProgressao(ex, feita) : { decisao: null, confirmacao: 0 };
-    const sug = prog.decisao;
-    const seloTxt = sug === "up" ? "↑ 2/2" : (prog.confirmacao === 1 ? "= 1/2" : (sug ? DECISAO_TXT[sug].split(" ")[0] : ""));
-    const selo = sug ? "<span class=\"selo " + sug + "\">" + seloTxt + "</span>" : "";
-    const sugTxt = sug
-      ? "Sugestão pela sua regra: <strong>" + DECISAO_TXT[sug] + "</strong>" +
-        (sug === "up" ? " — topo confirmado 2/2; só com técnica e amplitude mantidas."
-          : prog.confirmacao === 1 ? " — topo 1/2: confirme na próxima sessão para subir." : ".")
-      : "Sem sessão realizada para sugerir progressão.";
-    const vinculados = exerciciosVinculados(ex);
-    const vinculoTxt = vinculados.length > 1
-      ? " · mesmo exercício em " + diasVinculadosTxt(ex)
-      : "";
-    const ehProximo = proximoId != null && Number(ex.id) === proximoId;
-    const cargaGrande = ultima
-      ? (ultima.status === "skipped" || ultima.decision === "X" ? "X não realizado"
-        : esc(fmtCarga(ultima)) + (ultima.reps && ultima.reps.length ? " " + ultima.reps.join("/") : ""))
-      : "Sem registro";
-    html += "<article class=\"card" + (ehProximo ? " proximo" : "") + "\" data-exercicio-id=\"" + ex.id + "\">" +
-      "<div class=\"ex-cabecalho\"><div>" +
-        "<h3 class=\"ex-nome\">" + esc(ex.name) + "</h3>" +
-        "<div class=\"ex-meta\">" + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax +
-        " · descanso " + esc(ex.restLabel) + (ex.perSide ? " · carga por lado (c)" : "") + vinculoTxt + "</div>" +
-      "</div><button type=\"button\" class=\"btn-lapis\" data-ex-editar=\"" + ex.id + "\" aria-label=\"Editar " + esc(ex.name) + "\">" +
-      "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z\"/></svg></button></div>" +
-      "<div class=\"carga-linha-grande\"><span class=\"carga-grande\">" + cargaGrande + "</span>" +
-      (ehProximo ? "<span class=\"selo-proximo\">Próximo</span>" : "") + selo + "</div>" +
-      "<p class=\"ultima\">" + (ultima
-        ? rotuloSessao(ultima) + ": <strong>" + esc(fmtSessao(ultima)) + "</strong>" +
-          (ultima.date ? " <span class=\"muted\">(" + fmtData(ultima.date) + ")</span>" : "")
-        : "Nenhuma sessão registrada") + "</p>" +
-      "<p class=\"sugestao\">" + sugTxt + "</p>" +
-      "<div class=\"acoes-linha\">" +
-        "<button type=\"button\" class=\"btn btn-primario btn-registrar\" data-registrar=\"" + ex.id + "\">Registrar S" + proximoNumero(ex.id) + "</button>" +
-        "<button type=\"button\" class=\"btn\" data-timer=\"" + ex.id + "\" aria-label=\"Cronômetro de descanso de " + esc(ex.restLabel) + "\">" +
-        "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/></svg>" +
-        esc(ex.restLabel) + "</button>" +
-        "<button type=\"button\" class=\"btn\" data-historico=\"" + ex.id + "\">Histórico</button>" +
-      "</div>" +
-      "";
-    if (historicoAberto.has(ex.id)) {
-      const lista = listaEx.slice().reverse();
-      html += "<div class=\"historico\"><h4>Histórico</h4>" + sparkline(ex);
-      if (!lista.length) html += "<p class=\"vazio\">Nenhuma sessão ainda.</p>";
-      for (const s of lista) {
-        html += "<div class=\"hist-item\"><div><strong>" + rotuloSessao(s) + "</strong> · " + esc(fmtSessao(s)) +
-          (s.date ? " <span class=\"muted\">" + fmtData(s.date) + "</span>" : "") +
-          (s.note ? "<span class=\"obs\">" + esc(s.note) + "</span>" : "") +
-          (s.rawText ? "<span class=\"obs\">Original: " + esc(s.rawText) + "</span>" : "") +
-          "</div><button type=\"button\" class=\"btn btn-mini\" data-editar=\"" + s.exerciseId + ":" + s.id + "\">Editar</button></div>";
-      }
-      html += "</div>";
-    }
-    html += "</article>";
+    html += cartaoExercicio(ex, proximoId);
   }
-  html += "<button type=\"button\" class=\"btn btn-secundario btn-grande btn-add-ex\" data-ex-adicionar>+ Adicionar exercício neste dia</button>";
+  return html;
+}
+function exerciciosDoDia(key) {
+  return state.exercises
+    .filter((e) => e.dayKey === key)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+function renderExercicios() {
+  const wrap = $("#lista-exercicios");
+  let html = "";
+  let exerciciosResumo = null;
+  if (ehDescanso(diaSelecionado)) {
+    const prox = diaInfo(proximoTreinoApos(diaSelecionado));
+    const exerciciosProx = exerciciosDoDia(prox.key);
+    exerciciosResumo = exerciciosProx;
+    html += "<div class=\"card descanso-card\">" +
+      "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/></svg>" +
+      "<h3>Dia de descanso</h3>" +
+      "<p>Recuperação também é treino. Próximo: <strong>" + prox.nome + " · " + esc(prox.treino) + "</strong>.</p>" +
+      "<button type=\"button\" class=\"btn btn-primario btn-grande\" data-ver-proximo=\"" + prox.key + "\">Ver treino de " + prox.nome.toLowerCase() + "</button></div>" +
+      "<h3 class=\"grupo-titulo\">Próximo treino — " + prox.nome.toLowerCase() + "</h3>" +
+      listaExerciciosHtml(exerciciosProx, null) +
+      "<button type=\"button\" class=\"btn btn-grande btn-add-ex\" data-ex-adicionar>+ Adicionar exercício em " + prox.nome.toLowerCase() + "</button>";
+  } else {
+    const exercicios = exerciciosDoDia(diaSelecionado);
+    exerciciosResumo = exercicios;
+    let proximoId = null;
+    if (diaSelecionado === diaHojeKey() && exercicios.length) {
+      const deHoje = sessoesDeHojeDoDia(exercicios);
+      const feitos = new Set(deHoje.filter((s) => s.status !== "skipped").map((s) => Number(s.exerciseId))).size;
+      const resolvidos = new Set(deHoje.map((s) => Number(s.exerciseId))).size;
+      const pendentes = exerciciosPendentesHoje(exercicios);
+      const proximo = pendentes.find((e) => Number(e.id) === Number(destaqueProximoId)) || pendentes[0] || null;
+      proximoId = proximo ? Number(proximo.id) : null;
+      const pct = Math.round((resolvidos / exercicios.length) * 100);
+      html += "<div class=\"progresso-dia\"><div class=\"progresso-dia-topo\">" +
+        "<strong>Treino de hoje · " + resolvidos + "/" + exercicios.length + " feitos</strong>" +
+        (proximo
+          ? "<button type=\"button\" class=\"link-proximo\" data-ir-proximo=\"" + proximo.id + "\">Próximo: " + esc(proximo.name) + " ↓</button>"
+          : "") +
+        "</div><div class=\"progresso-barra\"><div style=\"width:" + pct + "%\"></div></div></div>";
+      if (resolvidos >= exercicios.length) {
+        const vol = deHoje.reduce((a, s) => a + volumeSessao(s), 0);
+        const series = deHoje.reduce((a, s) => a + (s.reps ? s.reps.length : 0), 0);
+        const recs = recordesDoDia(exercicios);
+        html += "<div class=\"card resumo-hoje\">" +
+          "<span class=\"resumo-titulo\">" + ICONE_TROFEU + "<strong>Treino concluído!</strong></span>" +
+          "<span>" + feitos + "/" + exercicios.length + " exercícios · " + series + " séries · volume " + fmtVolume(vol) + "</span>" +
+          (recs.length ? "<span>Recordes do dia: " + recs.map((r) => esc(r.nome) + " " + fmtKgCurto(r.kg) + "kg" + (r.perSide ? " c" : "")).join(" · ") + "</span>" : "") +
+          "<button type=\"button\" class=\"btn btn-mini\" data-copiar-resumo>Copiar resumo</button></div>";
+      }
+    }
+    html += listaExerciciosHtml(exercicios, proximoId);
+    html += "<button type=\"button\" class=\"btn btn-grande btn-add-ex\" data-ex-adicionar>+ Adicionar exercício em " + diaInfo(diaSelecionado).nome.toLowerCase() + "</button>";
+  }
   wrap.innerHTML = html;
 
   wrap.querySelectorAll("[data-registrar]").forEach((b) =>
@@ -763,9 +816,21 @@ function renderExercicios() {
     }));
   wrap.querySelectorAll("[data-ex-editar]").forEach((b) =>
     b.addEventListener("click", () => abrirExercicio(Number(b.dataset.exEditar))));
+  const linkProximo = wrap.querySelector("[data-ir-proximo]");
+  if (linkProximo) linkProximo.addEventListener("click", () => {
+    destaqueProximoId = Number(linkProximo.dataset.irProximo);
+    renderExercicios();
+    const el = wrap.querySelector("[data-exercicio-id=\"" + destaqueProximoId + "\"]");
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  const btnVerProximo = wrap.querySelector("[data-ver-proximo]");
+  if (btnVerProximo) btnVerProximo.addEventListener("click", () => {
+    diaSelecionado = btnVerProximo.dataset.verProximo;
+    render();
+  });
   const btnCopiarResumo = wrap.querySelector("[data-copiar-resumo]");
   if (btnCopiarResumo) btnCopiarResumo.addEventListener("click", async () => {
-    const texto = resumoTextoDoDia(exercicios);
+    const texto = resumoTextoDoDia(exerciciosResumo);
     try {
       await navigator.clipboard.writeText(texto);
       mostrarToast("Resumo copiado ✓");
@@ -805,17 +870,38 @@ function graficoBarrasSemanas() {
     semanas.push({ n, vol });
   }
   const max = Math.max(...semanas.map((s) => s.vol), 1);
-  const largura = 92 / semanas.length;
+  const W = 340, H = 180, X0 = 44, X1 = W - 8, Y0 = 14, Y1 = H - 24;
+  const y = (v) => Y1 - (v / max) * (Y1 - Y0);
+  const fmtEixoVol = (v) => v >= 1000 ? fmtKgCurto(v / 1000) + " t" : fmtVolume(v);
+  let grade = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (max / 3) * i;
+    grade += "<line x1=\"" + X0 + "\" y1=\"" + y(v).toFixed(1) + "\" x2=\"" + X1 + "\" y2=\"" + y(v).toFixed(1) + "\" class=\"grafico-grade\"/>" +
+      "<text x=\"" + (X0 - 5) + "\" y=\"" + (y(v) + 3).toFixed(1) + "\" text-anchor=\"end\" class=\"grafico-eixo\">" + fmtEixoVol(v) + "</text>";
+  }
+  const largura = (X1 - X0) / semanas.length;
   const barras = semanas.map((s, i) => {
-    const h = Math.max(2, (s.vol / max) * 64);
-    const x = 4 + i * largura;
-    return "<rect x=\"" + x.toFixed(1) + "\" y=\"" + (72 - h) + "\" width=\"" + (largura * 0.66).toFixed(1) +
-      "\" height=\"" + h + "\" rx=\"2\" class=\"barra-vol" + (s.n === atual ? " barra-atual" : "") + "\"/>" +
-      "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"84\" text-anchor=\"middle\" class=\"grafico-rotulo\">S" + s.n + "</text>";
+    const h = Math.max(2, Y1 - y(s.vol));
+    const x = X0 + i * largura + largura * 0.17;
+    return "<rect x=\"" + x.toFixed(1) + "\" y=\"" + y(s.vol).toFixed(1) + "\" width=\"" + (largura * 0.66).toFixed(1) +
+      "\" height=\"" + h.toFixed(1) + "\" rx=\"3\" class=\"barra-vol" + (s.n === atual ? " barra-atual" : "") + "\"/>" +
+      (s.vol > 0 ? "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"" + (y(s.vol) - 4).toFixed(1) + "\" text-anchor=\"middle\" class=\"grafico-valor\">" + fmtVolume(s.vol) + "</text>" : "") +
+      "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"" + (H - 8) + "\" text-anchor=\"middle\" class=\"grafico-rotulo\">S" + s.n + "</text>";
   }).join("");
-  return "<svg class=\"grafico\" viewBox=\"0 0 100 88\" preserveAspectRatio=\"none\" aria-label=\"Volume por semana do programa\">" + barras + "</svg>" +
+  return "<svg class=\"grafico\" viewBox=\"0 0 " + W + " " + H + "\" aria-label=\"Volume por semana do programa\">" + grade + barras + "</svg>" +
     "<p class=\"muted grafico-nota\">Volume = carga × reps (por lado ×2), por semana do programa" +
     (de > 1 ? " (últimas 12 semanas)" : "") + ". Sessões antigas sem data entram na semana do seu número S.</p>";
+}
+
+function gradeEixos(W, H, X0, X1, Y0, Y1, vMin, vMax, fmt) {
+  let html = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = vMin + ((vMax - vMin) / 3) * i;
+    const yy = Y1 - ((v - vMin) / ((vMax - vMin) || 1)) * (Y1 - Y0);
+    html += "<line x1=\"" + X0 + "\" y1=\"" + yy.toFixed(1) + "\" x2=\"" + X1 + "\" y2=\"" + yy.toFixed(1) + "\" class=\"grafico-grade\"/>" +
+      "<text x=\"" + (X0 - 5) + "\" y=\"" + (yy + 3).toFixed(1) + "\" text-anchor=\"end\" class=\"grafico-eixo\">" + fmt(v) + "</text>";
+  }
+  return html;
 }
 
 function graficoPeso(periodoDias) {
@@ -828,18 +914,27 @@ function graficoPeso(periodoDias) {
   const tempos = lista.map((w) => parseData(w.date).getTime());
   const tMin = Math.min(...tempos), tMax = Math.max(...tempos), tFaixa = (tMax - tMin) || 1;
   const valores = lista.flatMap((w) => [w.kg, mediaMovel7(w)]);
-  const vMin = Math.min(...valores), vMax = Math.max(...valores), vFaixa = (vMax - vMin) || 1;
-  const pt = (w, v) => ((parseData(w.date).getTime() - tMin) / tFaixa * 92 + 4).toFixed(1) + "," +
-    (66 - ((v - vMin) / vFaixa) * 56).toFixed(1);
+  let vMin = Math.min(...valores), vMax = Math.max(...valores);
+  const folga = ((vMax - vMin) || 1) * 0.12;
+  vMin -= folga; vMax += folga;
+  const W = 340, H = 180, X0 = 38, X1 = W - 8, Y0 = 14, Y1 = H - 24;
+  const px = (w) => X0 + ((parseData(w.date).getTime() - tMin) / tFaixa) * (X1 - X0);
+  const py = (v) => Y1 - ((v - vMin) / (vMax - vMin)) * (Y1 - Y0);
+  const pt = (w, v) => px(w).toFixed(1) + "," + py(v).toFixed(1);
   const linha = lista.map((w) => pt(w, w.kg)).join(" ");
   const media = lista.map((w) => pt(w, mediaMovel7(w))).join(" ");
   const ultimo = lista[lista.length - 1];
-  const pu = pt(ultimo, ultimo.kg).split(",");
-  return "<svg class=\"grafico\" viewBox=\"0 0 100 76\" preserveAspectRatio=\"none\" aria-label=\"Evolução do peso corporal\">" +
-    "<polyline points=\"" + linha + "\" fill=\"none\" class=\"linha-peso\" vector-effect=\"non-scaling-stroke\"/>" +
-    "<polyline points=\"" + media + "\" fill=\"none\" class=\"linha-media\" vector-effect=\"non-scaling-stroke\"/>" +
-    "<circle cx=\"" + pu[0] + "\" cy=\"" + pu[1] + "\" r=\"2.5\" class=\"ponto-peso\" vector-effect=\"non-scaling-stroke\"/></svg>" +
-    "<p class=\"muted grafico-nota\">Linha cheia: peso · tracejada: média de 7 dias. De " + fmtKg(vMin) + " a " + fmtKg(vMax) + ".</p>";
+  const primeiro = lista[0];
+  const rotuloData = (w, ancora) => "<text x=\"" + px(w).toFixed(1) + "\" y=\"" + (H - 8) + "\" text-anchor=\"" + ancora + "\" class=\"grafico-rotulo\">" +
+    fmtDataSessaoCurta({ date: w.date }) + "</text>";
+  return "<svg class=\"grafico\" viewBox=\"0 0 " + W + " " + H + "\" aria-label=\"Evolução do peso corporal\">" +
+    gradeEixos(W, H, X0, X1, Y0, Y1, vMin, vMax, (v) => fmtKgCurto(v)) +
+    "<polyline points=\"" + linha + "\" fill=\"none\" class=\"linha-peso\"/>" +
+    "<polyline points=\"" + media + "\" fill=\"none\" class=\"linha-media\"/>" +
+    "<circle cx=\"" + px(ultimo).toFixed(1) + "\" cy=\"" + py(ultimo.kg).toFixed(1) + "\" r=\"3.5\" class=\"ponto-peso\"/>" +
+    "<text x=\"" + px(ultimo).toFixed(1) + "\" y=\"" + (py(ultimo.kg) - 8).toFixed(1) + "\" text-anchor=\"end\" class=\"grafico-valor\">" + fmtKg(ultimo.kg) + "</text>" +
+    rotuloData(primeiro, "start") + rotuloData(ultimo, "end") + "</svg>" +
+    "<p class=\"muted grafico-nota\">Linha cheia: peso · tracejada: média de 7 dias. De " + fmtKg(Math.min(...valores)) + " a " + fmtKg(Math.max(...valores)) + ".</p>";
 }
 
 function recordeDo(exerciseId) {
@@ -1055,18 +1150,30 @@ function graficoEvolucaoExercicio(ex) {
   if (pontos.length < 2) return "<p class=\"vazio\">Registre 2+ sessões com carga para ver a evolução.</p>";
   const cargas = pontos.map((s) => s.loadKg);
   const rms = pontos.map((s) => umRM(s));
-  const vMin = Math.min(...cargas), vMax = Math.max(...rms), vFaixa = (vMax - vMin) || 1;
-  const pt = (i, v) => ((i / (pontos.length - 1)) * 92 + 4).toFixed(1) + "," +
-    (66 - ((v - vMin) / vFaixa) * 56).toFixed(1);
+  let vMin = Math.min(...cargas), vMax = Math.max(...rms);
+  const folga = ((vMax - vMin) || 1) * 0.12;
+  vMin -= folga; vMax += folga;
+  const W = 340, H = 180, X0 = 38, X1 = W - 8, Y0 = 14, Y1 = H - 24;
+  const px = (i) => X0 + (i / (pontos.length - 1)) * (X1 - X0);
+  const py = (v) => Y1 - ((v - vMin) / (vMax - vMin)) * (Y1 - Y0);
+  const pt = (i, v) => px(i).toFixed(1) + "," + py(v).toFixed(1);
   const linhaCarga = pontos.map((s, i) => pt(i, s.loadKg)).join(" ");
   const linhaRM = pontos.map((s, i) => pt(i, umRM(s))).join(" ");
   const ult = pontos[pontos.length - 1];
-  const pu = pt(pontos.length - 1, ult.loadKg).split(",");
-  return "<svg class=\"grafico\" viewBox=\"0 0 100 76\" preserveAspectRatio=\"none\" aria-label=\"Evolução de carga de " + esc(ex.name) + "\">" +
-    "<polyline points=\"" + linhaCarga + "\" fill=\"none\" class=\"linha-peso\" vector-effect=\"non-scaling-stroke\"/>" +
-    "<polyline points=\"" + linhaRM + "\" fill=\"none\" class=\"linha-media\" vector-effect=\"non-scaling-stroke\"/>" +
-    "<circle cx=\"" + pu[0] + "\" cy=\"" + pu[1] + "\" r=\"2.5\" class=\"ponto-peso\" vector-effect=\"non-scaling-stroke\"/></svg>" +
-    "<p class=\"muted grafico-nota\">Linha cheia: carga · tracejada: 1RM estimado (Epley). De " + fmtKg(vMin) + " a " + fmtKg(vMax) + ".</p>";
+  const passo = pontos.length <= 7 ? 1 : Math.ceil(pontos.length / 7);
+  const rotulos = pontos.map((s, i) => {
+    if (i % passo !== 0 && i !== pontos.length - 1) return "";
+    return "<text x=\"" + px(i).toFixed(1) + "\" y=\"" + (H - 8) + "\" text-anchor=\"middle\" class=\"grafico-rotulo\">S" +
+      numeroExibicao(s) + "</text>";
+  }).join("");
+  return "<svg class=\"grafico\" viewBox=\"0 0 " + W + " " + H + "\" aria-label=\"Evolução de carga de " + esc(ex.name) + "\">" +
+    gradeEixos(W, H, X0, X1, Y0, Y1, vMin, vMax, (v) => fmtKgCurto(v)) +
+    "<polyline points=\"" + linhaCarga + "\" fill=\"none\" class=\"linha-peso\"/>" +
+    "<polyline points=\"" + linhaRM + "\" fill=\"none\" class=\"linha-media\"/>" +
+    "<circle cx=\"" + px(pontos.length - 1).toFixed(1) + "\" cy=\"" + py(ult.loadKg).toFixed(1) + "\" r=\"3.5\" class=\"ponto-peso\"/>" +
+    "<text x=\"" + px(pontos.length - 1).toFixed(1) + "\" y=\"" + (py(ult.loadKg) - 8).toFixed(1) + "\" text-anchor=\"end\" class=\"grafico-valor\">" + fmtKg(ult.loadKg) + "</text>" +
+    rotulos + "</svg>" +
+    "<p class=\"muted grafico-nota\">Linha cheia: carga · tracejada: 1RM estimado (Epley). De " + fmtKg(Math.min(...cargas)) + " a " + fmtKg(Math.max(...rms)) + ".</p>";
 }
 function renderBuscaStats() {
   const resEl = $("#busca-resultados");
@@ -1158,7 +1265,7 @@ function renderPeso() {
     for (const w of pesos.slice(0, 30)) {
       html += "<div class=\"hist-item\"><div><strong>" + fmtKg(w.kg) + "</strong> <span class=\"muted\">" + fmtData(w.date) + "</span>" +
         (w.note ? "<span class=\"obs\">" + esc(w.note) + "</span>" : "") +
-        "</div><button type=\"button\" class=\"btn btn-mini\" data-peso-editar=\"" + w.id + "\">Editar</button></div>";
+        "</div><button type=\"button\" class=\"btn-lapis\" data-peso-editar=\"" + w.id + "\" aria-label=\"Editar peso de " + fmtData(w.date) + "\">" + ICONE_LAPIS + "</button></div>";
     }
     html += "</div>";
   }
@@ -1191,8 +1298,8 @@ function renderConfiguracoes() {
     b.classList.toggle("ativa", ativa);
     b.setAttribute("aria-pressed", ativa ? "true" : "false");
   });
-  const linhaInc = $("#cfg-incremento-linha");
-  if (linhaInc) linhaInc.classList.toggle("cfg-desativado", !cfg.autoIncrease);
+  document.querySelectorAll(".cfg-incremento-linha").forEach((linhaInc) =>
+    linhaInc.classList.toggle("cfg-desativado", !cfg.autoIncrease));
 }
 document.querySelectorAll("[data-setting]").forEach((b) =>
   b.addEventListener("click", () => {
@@ -1544,6 +1651,44 @@ function pintarExPorLado() {
 }
 $("#ex-porlado").addEventListener("click", () => { exPorLado = !exPorLado; pintarExPorLado(); });
 
+function pintarChipsDescanso() {
+  const atual = Number($("#ex-descanso").value);
+  document.querySelectorAll("[data-descanso-chip]").forEach((b) => {
+    const ativa = Number(b.dataset.descansoChip) === atual;
+    b.classList.toggle("ativa", ativa);
+    b.setAttribute("aria-pressed", ativa ? "true" : "false");
+  });
+}
+document.querySelectorAll("[data-descanso-chip]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const seg = Number(b.dataset.descansoChip);
+    $("#ex-descanso").value = seg;
+    $("#ex-descanso-rotulo").value = rotuloDescanso(seg);
+    pintarChipsDescanso();
+  }));
+$("#ex-descanso").addEventListener("input", () => {
+  const seg = Number($("#ex-descanso").value);
+  if (seg >= 10 && seg <= 600) $("#ex-descanso-rotulo").value = rotuloDescanso(seg);
+  pintarChipsDescanso();
+});
+function atualizarAvisoOutroDia() {
+  const el = $("#ex-aviso-outro-dia");
+  const nome = $("#ex-nome").value.trim();
+  const diaSel = $("#ex-dia").value;
+  const chave = chaveNome(nome);
+  const outros = nome
+    ? state.exercises.filter((e) => chaveNome(e.name) === chave &&
+        Number(e.id) !== Number(editandoExercicio) && e.dayKey !== diaSel)
+    : [];
+  if (!outros.length) { el.hidden = true; el.textContent = ""; return; }
+  const dias = outros.map((e) => diaInfo(e.dayKey).nome).join(" e ");
+  el.textContent = "Este exercício também aparece em " + dias +
+    " — histórico compartilhado entre os dias. A faixa de repetições continua sendo a de cada dia.";
+  el.hidden = false;
+}
+$("#ex-nome").addEventListener("input", atualizarAvisoOutroDia);
+$("#ex-dia").addEventListener("change", atualizarAvisoOutroDia);
+
 function abrirExercicio(exerciseId) {
   editandoExercicio = exerciseId;
   const ex = exerciseId ? exercicioPorId(exerciseId) : null;
@@ -1558,11 +1703,19 @@ function abrirExercicio(exerciseId) {
   $("#ex-repmin").value = ex ? ex.repMin : 8;
   $("#ex-repmax").value = ex ? ex.repMax : 12;
   $("#ex-descanso").value = ex ? ex.restSeconds : 90;
+  $("#ex-descanso-rotulo").value = ex ? ex.restLabel : rotuloDescanso(90);
+  pintarChipsDescanso();
+  const grupos = Array.from(new Set(state.exercises.map((e) => e.groupName).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  $("#grupos-sugestoes").innerHTML = grupos.map((g) => "<option value=\"" + esc(g) + "\"></option>").join("");
   exPorLado = ex ? !!ex.perSide : false;
   pintarExPorLado();
   $("#ex-msg").textContent = "";
   $("#ex-apagar").hidden = !ex;
+  $("#ex-apagar").textContent = ex ? "Remover exercício de " + diaInfo(ex.dayKey).nome.toLowerCase() : "Remover exercício";
+  $("#ex-duplicar").hidden = !ex;
   $("#ex-mover-linha").hidden = !ex;
+  atualizarAvisoOutroDia();
   pintarPosicaoExercicio();
   $("#ex-sheet-backdrop").hidden = false;
   document.body.style.overflow = "hidden";
@@ -1625,7 +1778,9 @@ $("#form-exercicio").addEventListener("submit", (e) => {
   // cada dia (não unificar): editar a faixa de sexta não muda a de segunda.
   const parametros = {
     name: nome, targetSets: series,
-    restSeconds: descanso, restLabel: rotuloDescanso(descanso), perSide: exPorLado
+    restSeconds: descanso,
+    restLabel: $("#ex-descanso-rotulo").value.trim() || rotuloDescanso(descanso),
+    perSide: exPorLado
   };
   const faixaDoDia = { repMin, repMax };
   let alvo;
@@ -1673,6 +1828,28 @@ $("#ex-apagar").addEventListener("click", () => {
   saveState();
   fecharExercicio();
   render();
+});
+
+$("#ex-duplicar").addEventListener("click", () => {
+  if (!editandoExercicio) return;
+  const ex = exercicioPorId(editandoExercicio);
+  if (!ex) return;
+  const novoId = state.exercises.length ? Math.max(...state.exercises.map((x) => Number(x.id) || 0)) + 1 : 1;
+  // Entra logo depois do original, empurrando os seguintes do mesmo dia.
+  state.exercises
+    .filter((e) => e.dayKey === ex.dayKey && e.sortOrder > ex.sortOrder)
+    .forEach((e) => { e.sortOrder += 1; });
+  state.exercises.push({
+    id: novoId, dayKey: ex.dayKey, groupName: ex.groupName,
+    name: ex.name + " (cópia)", targetSets: ex.targetSets,
+    repMin: ex.repMin, repMax: ex.repMax,
+    restSeconds: ex.restSeconds, restLabel: ex.restLabel,
+    perSide: ex.perSide, sortOrder: ex.sortOrder + 1
+  });
+  if (!saveState()) { $("#ex-msg").textContent = "Não consegui salvar neste aparelho. Tente de novo."; return; }
+  fecharExercicio();
+  render();
+  mostrarToast("Exercício duplicado ✓");
 });
 
 // ---------- Peso corporal ----------
@@ -1737,33 +1914,52 @@ $("#p-apagar").addEventListener("click", () => {
 });
 
 // ---------- Cronômetro de descanso ----------
-const timer = { restante: 0, total: 0, intervalo: null, pausado: false, nome: "" };
+const timer = { restante: 0, total: 0, original: 0, intervalo: null, pausado: false, nome: "", sub: "" };
+const ICONE_PAUSA = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"4\" width=\"4\" height=\"16\" rx=\"1\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\" rx=\"1\"/></svg>";
+const ICONE_PLAY = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polygon points=\"6 3 20 12 6 21 6 3\"/></svg>";
 function fmtTempo(seg) {
   const m = Math.floor(seg / 60), s = seg % 60;
   return m + ":" + String(s).padStart(2, "0");
 }
 function pintarTimer() {
   $("#timer-nome").textContent = timer.nome;
+  $("#timer-sub").textContent = timer.sub;
   $("#timer-tempo").textContent = fmtTempo(Math.max(0, timer.restante));
   $("#timer-progresso").style.width =
     (timer.total ? Math.max(0, (timer.restante / timer.total) * 100) : 0) + "%";
-  $("#timer-pausar").textContent = timer.pausado ? "Continuar" : "Pausar";
+  const btnPausar = $("#timer-pausar");
+  btnPausar.innerHTML = timer.pausado ? ICONE_PLAY : ICONE_PAUSA;
+  btnPausar.setAttribute("aria-label", timer.pausado ? "Continuar" : "Pausar");
   $("#timer").classList.toggle("fim", timer.restante <= 0);
 }
 function iniciarTimer(exerciseId) {
   const ex = exercicioPorId(exerciseId);
-  timer.nome = "Descanso · " + ex.name;
+  timer.nome = "Descanso";
+  timer.sub = ex.name;
+  timer.original = ex.restSeconds;
   timer.total = timer.restante = ex.restSeconds;
   timer.pausado = false;
   $("#timer").hidden = false;
-  clearInterval(timer.intervalo);
   pintarTimer();
+  iniciarTimerPorSegundos();
+}
+$("#timer-pausar").addEventListener("click", () => { timer.pausado = !timer.pausado; pintarTimer(); });
+$("#timer-reiniciar").addEventListener("click", () => {
+  if (!timer.original) return;
+  timer.total = timer.restante = timer.original;
+  timer.pausado = false;
+  if (!timer.intervalo) iniciarTimerPorSegundos();
+  pintarTimer();
+});
+function iniciarTimerPorSegundos() {
+  clearInterval(timer.intervalo);
   timer.intervalo = setInterval(() => {
     if (timer.pausado) return;
     timer.restante -= 1;
     pintarTimer();
     if (timer.restante <= 0) {
       clearInterval(timer.intervalo);
+      timer.intervalo = null;
       timer.restante = 0;
       pintarTimer();
       if (!state.settings.timerAlerts) return;
@@ -1778,12 +1974,15 @@ function iniciarTimer(exerciseId) {
     }
   }, 1000);
 }
-$("#timer-pausar").addEventListener("click", () => { timer.pausado = !timer.pausado; pintarTimer(); });
 $("#timer-mais").addEventListener("click", () => {
-  timer.restante += 30; timer.total += 30; timer.pausado = false; pintarTimer();
+  const estavaFim = timer.restante <= 0;
+  timer.restante += 30; timer.total += 30; timer.pausado = false;
+  if (estavaFim) iniciarTimerPorSegundos();
+  pintarTimer();
 });
 $("#timer-fechar").addEventListener("click", () => {
   clearInterval(timer.intervalo);
+  timer.intervalo = null;
   $("#timer").hidden = true;
 });
 
@@ -2017,6 +2216,23 @@ function fecharDia() {
 }
 $("#btn-editar-dia").addEventListener("click", abrirDia);
 $("#btn-add-ex-topo").addEventListener("click", () => abrirExercicio(null));
+
+// ---------- Folha de configurações ----------
+function abrirConfiguracoes() {
+  renderConfiguracoes();
+  $("#cfg-sheet-backdrop").hidden = false;
+  document.body.style.overflow = "hidden";
+}
+function fecharConfiguracoes() {
+  $("#cfg-sheet-backdrop").hidden = true;
+  document.body.style.overflow = "";
+}
+$("#btn-configuracoes").addEventListener("click", abrirConfiguracoes);
+$("#cfg-sheet-fechar").addEventListener("click", fecharConfiguracoes);
+$("#cfg-pronto").addEventListener("click", fecharConfiguracoes);
+$("#cfg-sheet-backdrop").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) fecharConfiguracoes();
+});
 $("#dia-descanso").addEventListener("click", () => {
   diaDescansoSelecionado = !diaDescansoSelecionado;
   pintarDiaDescanso();
