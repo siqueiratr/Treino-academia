@@ -47,10 +47,10 @@ button{font-family:inherit}
 }
 .hero-titulo{
   font-family:var(--display); font-weight:700; text-transform:uppercase;
-  font-size:clamp(56px,17vw,84px); line-height:.92; letter-spacing:.005em;
-  margin:4px 0 14px;
+  font-size:clamp(34px,10.5vw,56px); line-height:1; letter-spacing:.005em;
+  margin:4px 0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-.hero-titulo .foco{color:var(--accent-ink); display:block}
+.hero-titulo .foco{color:var(--accent-ink)}
 .badge{
   background:var(--surface2); border:1px solid var(--border); color:var(--muted);
   border-radius:999px; padding:2px 9px; font-size:12px; font-weight:700;
@@ -404,3 +404,21 @@ form label input[type="text"],form label select{margin-top:7px}
 .cfg-seg{min-height:44px; padding:8px 12px; border-radius:12px; border:1px solid var(--border);
   background:var(--surface); color:var(--text); font-weight:700; font-size:13px; cursor:pointer}
 .cfg-seg.ativa{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
+
+/* Paridade v10 */
+.versao-selo{margin-left:auto; color:var(--muted); font-size:12px; font-weight:700; border:1px solid var(--border); border-radius:999px; padding:2px 8px; text-transform:none}
+.hero-acoes{display:flex; gap:6px; margin:0 0 10px}
+.peso-atalho{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:15px; padding:4px 2px 10px}
+.peso-atalho>div{flex:1; min-width:170px}
+.btn-pilula{border-radius:999px; padding-left:16px; padding-right:16px; margin-left:auto}
+.carga-linha-grande{display:flex; align-items:center; gap:10px; margin-top:4px; flex-wrap:wrap}
+.carga-grande{font-family:var(--display); font-weight:700; font-size:34px; line-height:1; letter-spacing:.01em}
+.btn-lapis{flex:0 0 auto; width:44px; height:44px; min-height:44px; display:grid; place-items:center; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--muted); cursor:pointer; padding:0}
+.btn-lapis svg{width:19px; height:19px}
+.carga-rapida{display:flex; gap:6px; flex-wrap:wrap; margin-top:6px}
+.carga-rapida .btn{flex:1; min-width:64px}
+.busca-item{display:flex; justify-content:space-between; align-items:center; gap:10px; width:100%; min-height:48px; padding:8px 10px; margin-top:6px; border-radius:12px; border:1px solid var(--border); background:var(--surface); color:var(--text); font:inherit; font-weight:600; text-align:left; cursor:pointer}
+.busca-item small{color:var(--muted); font-weight:600; white-space:nowrap}
+.busca-item.ativa{border-color:var(--accent-ink); background:var(--surface2)}
+.periodo-peso{margin:10px 0 2px}
+.versao-rodape{text-align:center; margin:14px 0 4px; font-size:12.5px}

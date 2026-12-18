@@ -1,7 +1,7 @@
 "use strict";
 /* Treino na academia — PWA offline.
    Dados salvos no aparelho (localStorage). O código traz só a estrutura
-   da divisão/exercícios; o histórico entra por Importar backup (Dados). */
+   da divisão/exercícios; o histórico entra por Importar backup (Guia → Dados e configurações). */
 
 const STORAGE_KEY = "treino-na-academia-v1";
 const BACKUP_APP = "treino-na-academia";
@@ -87,8 +87,27 @@ function normalizarSettings(cfg) {
     timerAlerts: c.timerAlerts !== false
   };
 }
+function daySettingsPadrao() {
+  const out = {};
+  for (const d of DIAS) out[d.key] = { focus: d.treino, rest: d.key === "qua" || d.key === "dom" };
+  return out;
+}
+function normalizarDaySettings(cfg) {
+  const padrao = daySettingsPadrao();
+  const c = cfg && typeof cfg === "object" ? cfg : {};
+  for (const d of DIAS) {
+    const v = c[d.key];
+    if (v && typeof v === "object") {
+      padrao[d.key] = {
+        focus: typeof v.focus === "string" && v.focus.trim() ? v.focus.trim() : padrao[d.key].focus,
+        rest: typeof v.rest === "boolean" ? v.rest : padrao[d.key].rest
+      };
+    }
+  }
+  return padrao;
+}
 function estadoVazio() {
-  return { version: BACKUP_VERSION, exercises: seedExercises(), sessions: [], weights: [], weightGoalKg: null, programStart: PROGRAM_START_DEFAULT, settings: normalizarSettings(null) };
+  return { version: BACKUP_VERSION, exercises: seedExercises(), sessions: [], weights: [], weightGoalKg: null, programStart: PROGRAM_START_DEFAULT, settings: normalizarSettings(null), daySettings: daySettingsPadrao() };
 }
 function dataValidaISO(iso) {
   if (!iso || typeof iso !== "string") return false;
@@ -106,6 +125,7 @@ function normalizarEstado(obj) {
   obj.weightGoalKg = Number(obj.weightGoalKg) > 0 ? Number(obj.weightGoalKg) : null;
   obj.programStart = dataValidaISO(obj.programStart) ? obj.programStart : PROGRAM_START_DEFAULT;
   obj.settings = normalizarSettings(obj.settings);
+  obj.daySettings = normalizarDaySettings(obj.daySettings);
   // IDs sempre numéricos: backups de outras versões podem trazer IDs como texto,
   // o que quebrava buscas com === e fazia edições "não salvarem".
   obj.exercises.forEach((e, i) => {
@@ -131,7 +151,12 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.exercises) && Array.isArray(parsed.sessions)) return normalizarEstado(parsed);
+      if (parsed && Array.isArray(parsed.exercises) && Array.isArray(parsed.sessions)) {
+        const normalizado = normalizarEstado(parsed);
+        // Persiste a migração (ex.: daySettings novo) para o aparelho já ficar atualizado.
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizado)); } catch (e) {}
+        return normalizado;
+      }
     }
   } catch (e) { /* dados corrompidos: volta ao seed */ }
   return estadoVazio();
@@ -161,7 +186,13 @@ function mostrarToast(msg) {
 function diaHojeKey() {
   return ["dom", "seg", "ter", "qua", "qui", "sex", "sab"][new Date().getDay()];
 }
-function ehDescanso(key) { return key === "qua" || key === "dom"; }
+function diaConfig(key) {
+  const cfg = state && state.daySettings ? state.daySettings[key] : null;
+  if (cfg) return cfg;
+  const d = DIAS.find((x) => x.key === key);
+  return { focus: d ? d.treino : "", rest: key === "qua" || key === "dom" };
+}
+function ehDescanso(key) { return !!diaConfig(key).rest; }
 function proximoTreinoKey() {
   const ordem = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"];
   let i = ordem.indexOf(diaHojeKey());
@@ -183,7 +214,11 @@ function proximoTreinoApos(key) {
   }
   return "seg";
 }
-function diaInfo(key) { return DIAS.find((d) => d.key === key); }
+function diaInfo(key) {
+  const d = DIAS.find((x) => x.key === key);
+  const cfg = diaConfig(key);
+  return Object.assign({}, d, { treino: cfg.focus, rest: cfg.rest });
+}
 
 // ---------- Exercícios repetidos em dias diferentes = mesmo exercício ----------
 // Vínculo por nome normalizado: minúsculas, sem acentos, espaços únicos e
@@ -468,6 +503,7 @@ function render() {
   renderDias();
   renderExercicios();
   renderProgresso();
+  renderPeso();
   renderDados();
 }
 
@@ -477,18 +513,17 @@ function renderHero() {
   $("#hero-data").textContent = hoje.toLocaleDateString("pt-BR",
     { weekday: "long", day: "numeric", month: "long" });
   $("#hero-dia").textContent = info.nome;
-  const partes = info.treino.split(" · ");
-  $("#hero-foco").textContent = partes.length > 1 ? partes[1] : partes[0];
+  $("#hero-foco").textContent = info.treino;
 }
 
 function renderBanner() {
   const el = $("#banner-hoje");
   if (state.sessions.length > 0) { el.innerHTML = ""; return; }
   el.innerHTML = "<p><strong>Versão offline do Treino.</strong> Este aparelho ainda não tem seu histórico: " +
-    "vá em <strong>Dados → Importar backup</strong> e selecione o arquivo de backup uma vez para trazer suas sessões. " +
+    "vá em <strong>Guia → Dados e configurações → Importar backup</strong> e selecione o arquivo de backup uma vez para trazer suas sessões. " +
     "Depois disso, tudo fica salvo neste celular e funciona sem internet.</p>" +
-    "<button class=\"btn btn-primario\" type=\"button\" id=\"banner-importar\">Ir para Dados e importar</button>";
-  $("#banner-importar").addEventListener("click", () => trocarView("dados"));
+    "<button class=\"btn btn-primario\" type=\"button\" id=\"banner-importar\">Ir para o Guia e importar</button>";
+  $("#banner-importar").addEventListener("click", () => trocarView("guia"));
 }
 
 function renderPesoHoje() {
@@ -510,19 +545,20 @@ function renderPesoHoje() {
   }
   const v7 = variacaoPeso(7);
   const chip = v7 != null ? "<span class=\"selo " + (v7 <= 0 ? "up" : "down") + "\">7 dias: " + fmtVariacao(v7) + "</span>" : "";
-  el.innerHTML = "<div class=\"card peso-card\"><div>" + texto + "</div>" + chip +
-    "<button type=\"button\" class=\"btn btn-primario btn-mini\" id=\"btn-peso-hoje\">" + rotulo + "</button></div>";
+  el.innerHTML = "<div class=\"peso-atalho\"><div>" + texto + "</div>" + chip +
+    "<button type=\"button\" class=\"btn btn-primario btn-pilula\" id=\"btn-peso-hoje\">" + rotulo + "</button></div>";
   $("#btn-peso-hoje").addEventListener("click", () =>
     abrirPeso(ultimo && ultimo.date === hoje ? ultimo.id : null));
 }
 
 function renderDias() {
   const nav = $("#dias");
-  nav.innerHTML = DIAS.map((d) =>
-    "<button type=\"button\" class=\"dia-btn" + (d.key === diaSelecionado ? " ativa" : "") +
+  nav.innerHTML = DIAS.map((d) => {
+    const info = diaInfo(d.key);
+    return "<button type=\"button\" class=\"dia-btn" + (d.key === diaSelecionado ? " ativa" : "") +
     (d.key === diaHojeKey() ? " hoje" : "") + "\" data-dia=\"" + d.key + "\">" +
-    d.curto + "<small>" + esc(d.treino.split(" · ")[0]) + "</small></button>"
-  ).join("");
+    d.curto + "<small>" + esc(info.rest ? "Descanso" : info.treino.split(" · ")[0]) + "</small></button>";
+  }).join("");
   nav.querySelectorAll("[data-dia]").forEach((b) =>
     b.addEventListener("click", () => { diaSelecionado = b.dataset.dia; render(); }));
 }
@@ -666,12 +702,19 @@ function renderExercicios() {
       ? " · mesmo exercício em " + diasVinculadosTxt(ex)
       : "";
     const ehProximo = proximoId != null && Number(ex.id) === proximoId;
+    const cargaGrande = ultima
+      ? (ultima.status === "skipped" || ultima.decision === "X" ? "X não realizado"
+        : esc(fmtCarga(ultima)) + (ultima.reps && ultima.reps.length ? " " + ultima.reps.join("/") : ""))
+      : "Sem registro";
     html += "<article class=\"card" + (ehProximo ? " proximo" : "") + "\" data-exercicio-id=\"" + ex.id + "\">" +
       "<div class=\"ex-cabecalho\"><div>" +
         "<h3 class=\"ex-nome\">" + esc(ex.name) + "</h3>" +
         "<div class=\"ex-meta\">" + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax +
         " · descanso " + esc(ex.restLabel) + (ex.perSide ? " · carga por lado (c)" : "") + vinculoTxt + "</div>" +
-      "</div>" + (ehProximo ? "<span class=\"selo-proximo\">Próximo</span>" : selo) + "</div>" +
+      "</div><button type=\"button\" class=\"btn-lapis\" data-ex-editar=\"" + ex.id + "\" aria-label=\"Editar " + esc(ex.name) + "\">" +
+      "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z\"/></svg></button></div>" +
+      "<div class=\"carga-linha-grande\"><span class=\"carga-grande\">" + cargaGrande + "</span>" +
+      (ehProximo ? "<span class=\"selo-proximo\">Próximo</span>" : "") + selo + "</div>" +
       "<p class=\"ultima\">" + (ultima
         ? rotuloSessao(ultima) + ": <strong>" + esc(fmtSessao(ultima)) + "</strong>" +
           (ultima.date ? " <span class=\"muted\">(" + fmtData(ultima.date) + ")</span>" : "")
@@ -684,11 +727,7 @@ function renderExercicios() {
         esc(ex.restLabel) + "</button>" +
         "<button type=\"button\" class=\"btn\" data-historico=\"" + ex.id + "\">Histórico</button>" +
       "</div>" +
-      "<div class=\"acoes-linha acoes-ex\">" +
-        "<button type=\"button\" class=\"btn btn-mini\" data-ex-editar=\"" + ex.id + "\">Editar exercício</button>" +
-        "<button type=\"button\" class=\"btn btn-mini btn-icone\" data-ex-mover=\"" + ex.id + ":-1\" aria-label=\"Mover " + esc(ex.name) + " para cima\">↑</button>" +
-        "<button type=\"button\" class=\"btn btn-mini btn-icone\" data-ex-mover=\"" + ex.id + ":1\" aria-label=\"Mover " + esc(ex.name) + " para baixo\">↓</button>" +
-      "</div>";
+      "";
     if (historicoAberto.has(ex.id)) {
       const lista = listaEx.slice().reverse();
       html += "<div class=\"historico\"><h4>Histórico</h4>" + sparkline(ex);
@@ -724,11 +763,6 @@ function renderExercicios() {
     }));
   wrap.querySelectorAll("[data-ex-editar]").forEach((b) =>
     b.addEventListener("click", () => abrirExercicio(Number(b.dataset.exEditar))));
-  wrap.querySelectorAll("[data-ex-mover]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const [exId, delta] = b.dataset.exMover.split(":").map(Number);
-      moverExercicio(exId, delta);
-    }));
   const btnCopiarResumo = wrap.querySelector("[data-copiar-resumo]");
   if (btnCopiarResumo) btnCopiarResumo.addEventListener("click", async () => {
     const texto = resumoTextoDoDia(exercicios);
@@ -784,9 +818,13 @@ function graficoBarrasSemanas() {
     (de > 1 ? " (últimas 12 semanas)" : "") + ". Sessões antigas sem data entram na semana do seu número S.</p>";
 }
 
-function graficoPeso() {
-  const lista = pesosOrdenados();
-  if (lista.length < 2) return "<p class=\"vazio\">Registre o peso em dias diferentes para ver o gráfico.</p>";
+function graficoPeso(periodoDias) {
+  let lista = pesosOrdenados();
+  if (periodoDias) {
+    const corte = parseData(hojeISO()); corte.setDate(corte.getDate() - (periodoDias - 1));
+    lista = lista.filter((w) => parseData(w.date) >= corte);
+  }
+  if (lista.length < 2) return "<p class=\"vazio\">Registre o peso em dias diferentes para ver o gráfico" + (periodoDias ? " neste período" : "") + ".</p>";
   const tempos = lista.map((w) => parseData(w.date).getTime());
   const tMin = Math.min(...tempos), tMax = Math.max(...tempos), tFaixa = (tMax - tMin) || 1;
   const valores = lista.flatMap((w) => [w.kg, mediaMovel7(w)]);
@@ -919,6 +957,12 @@ function renderProgresso() {
       sparkline(ex) + "</article>";
   }
 
+  // Busca: carga por exercício, com 1RM estimado (Epley) e evolução
+  html += "<h3 class=\"grupo-titulo\">Carga por exercício</h3>" +
+    "<div class=\"card\"><label>Buscar exercício" +
+    "<input id=\"busca-exercicio\" type=\"search\" placeholder=\"Ex.: supino\" autocomplete=\"off\" value=\"" + esc(buscaExercicioTxt) + "\"></label>" +
+    "<div id=\"busca-resultados\"></div><div id=\"busca-detalhe\"></div></div>";
+
   // Parados há muito tempo
   const parados = [];
   for (const ex of canonicos) {
@@ -937,47 +981,6 @@ function renderProgresso() {
         "<div class=\"ex-meta\">" + diasVinculadosTxt(ex) + " · última há " + dias + " dias</div></div>" +
         "<span class=\"selo down\">" + dias + "d</span></div></article>";
     }
-  }
-
-  // Peso corporal
-  const ultimo = ultimoPeso();
-  const v7 = variacaoPeso(7), v30 = variacaoPeso(30);
-  html += "<h3 class=\"grupo-titulo\">Peso corporal</h3><div class=\"card\">";
-  if (ultimo) {
-    html += "<p class=\"ultima\">Atual: <strong>" + fmtKg(ultimo.kg) + "</strong> <span class=\"muted\">(" + fmtData(ultimo.date) + ")</span></p>" +
-      "<p class=\"sugestao\">Média de 7 dias: <strong>" + fmtKg(mediaMovel7(ultimo)) + "</strong>" +
-      (v7 != null ? " · 7 dias: " + fmtVariacao(v7) : "") +
-      (v30 != null ? " · 30 dias: " + fmtVariacao(v30) : "") + "</p>" +
-      graficoPeso();
-    if (state.weightGoalKg) {
-      const primeiro = pesosOrdenados()[0].kg;
-      const total = primeiro - state.weightGoalKg;
-      const feito = primeiro - ultimo.kg;
-      const pct = total !== 0 ? Math.max(0, Math.min(100, Math.round(feito / total * 100))) : 0;
-      const falta = Math.abs(ultimo.kg - state.weightGoalKg);
-      html += "<p class=\"sugestao\">Meta: <strong>" + fmtKg(state.weightGoalKg) + "</strong> · " +
-        (falta < 0.05 ? "meta atingida ✓" : "faltam " + fmtKg(falta)) + " (" + pct + "%)</p>" +
-        "<div class=\"meta-barra\"><div style=\"width:" + pct + "%\"></div></div>";
-    }
-  } else {
-    html += "<p class=\"vazio\">Nenhum peso registrado ainda.</p>";
-  }
-  html += "<div class=\"acoes-linha\"><button type=\"button\" class=\"btn btn-primario\" id=\"btn-peso-stats\">Registrar peso</button>" +
-    "<button type=\"button\" class=\"btn\" id=\"btn-peso-importar\">Importar pesos</button></div>" +
-    "<label>Meta de peso (kg, opcional)<span class=\"meta-linha\">" +
-    "<input id=\"meta-peso\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"Ex.: 80\" value=\"" +
-    (state.weightGoalKg || "") + "\">" +
-    "<button type=\"button\" class=\"btn btn-mini\" id=\"btn-meta-peso\">Salvar meta</button></span></label>" +
-    "</div>";
-  const pesos = pesosOrdenados().slice().reverse();
-  if (pesos.length) {
-    html += "<div class=\"card\"><h4 class=\"hist-titulo\">Histórico de peso</h4>";
-    for (const w of pesos.slice(0, 30)) {
-      html += "<div class=\"hist-item\"><div><strong>" + fmtKg(w.kg) + "</strong> <span class=\"muted\">" + fmtData(w.date) + "</span>" +
-        (w.note ? "<span class=\"obs\">" + esc(w.note) + "</span>" : "") +
-        "</div><button type=\"button\" class=\"btn btn-mini\" data-peso-editar=\"" + w.id + "\">Editar</button></div>";
-    }
-    html += "</div>";
   }
 
   const grupos = { up: [], confirmar: [], keep: [], down: [], sem: [] };
@@ -1011,14 +1014,12 @@ function renderProgresso() {
   wrap.innerHTML = html;
   wrap.querySelectorAll("[data-ir]").forEach((el) =>
     el.addEventListener("click", () => { diaSelecionado = el.dataset.ir; trocarView("treino"); render(); }));
-  const btnPeso = wrap.querySelector("#btn-peso-stats");
-  if (btnPeso) btnPeso.addEventListener("click", () => abrirPeso(null));
-  const btnImportarPeso = wrap.querySelector("#btn-peso-importar");
-  if (btnImportarPeso) btnImportarPeso.addEventListener("click", () => {
-    trocarView("dados");
-    const campo = document.querySelector("#pesos-texto");
-    if (campo) { campo.focus(); campo.scrollIntoView({ block: "center" }); }
+  const buscaInput = wrap.querySelector("#busca-exercicio");
+  if (buscaInput) buscaInput.addEventListener("input", () => {
+    buscaExercicioTxt = buscaInput.value;
+    renderBuscaStats();
   });
+  renderBuscaStats();
   const btnPrograma = wrap.querySelector("#btn-programa-inicio");
   if (btnPrograma) btnPrograma.addEventListener("click", () => {
     const v = wrap.querySelector("#programa-inicio").value;
@@ -1027,6 +1028,145 @@ function renderProgresso() {
     if (saveState()) { renderProgresso(); mostrarToast("Início do programa salvo ✓"); }
     else mostrarToast("Não consegui salvar neste aparelho.");
   });
+}
+
+
+// ---------- 1RM estimado (Epley) e busca de carga por exercício ----------
+let buscaExercicioTxt = "";
+let exercicioStatsId = null;
+function umRM(sessao) {
+  if (!sessao || sessao.loadKg == null || !sessao.reps || !sessao.reps.length) return null;
+  const reps = Math.max(...sessao.reps.map((r) => Number(r) || 0));
+  if (!reps) return null;
+  return sessao.loadKg * (1 + reps / 30);
+}
+function melhor1RM(exerciseId) {
+  let melhor = null;
+  for (const s of sessoesDo(exerciseId)) {
+    if (s.status === "skipped") continue;
+    const v = umRM(s);
+    if (v != null && (melhor == null || v > melhor)) melhor = v;
+  }
+  return melhor;
+}
+function graficoEvolucaoExercicio(ex) {
+  const pontos = sessoesDo(ex.id)
+    .filter((s) => s.loadKg != null && s.status !== "skipped" && s.reps && s.reps.length);
+  if (pontos.length < 2) return "<p class=\"vazio\">Registre 2+ sessões com carga para ver a evolução.</p>";
+  const cargas = pontos.map((s) => s.loadKg);
+  const rms = pontos.map((s) => umRM(s));
+  const vMin = Math.min(...cargas), vMax = Math.max(...rms), vFaixa = (vMax - vMin) || 1;
+  const pt = (i, v) => ((i / (pontos.length - 1)) * 92 + 4).toFixed(1) + "," +
+    (66 - ((v - vMin) / vFaixa) * 56).toFixed(1);
+  const linhaCarga = pontos.map((s, i) => pt(i, s.loadKg)).join(" ");
+  const linhaRM = pontos.map((s, i) => pt(i, umRM(s))).join(" ");
+  const ult = pontos[pontos.length - 1];
+  const pu = pt(pontos.length - 1, ult.loadKg).split(",");
+  return "<svg class=\"grafico\" viewBox=\"0 0 100 76\" preserveAspectRatio=\"none\" aria-label=\"Evolução de carga de " + esc(ex.name) + "\">" +
+    "<polyline points=\"" + linhaCarga + "\" fill=\"none\" class=\"linha-peso\" vector-effect=\"non-scaling-stroke\"/>" +
+    "<polyline points=\"" + linhaRM + "\" fill=\"none\" class=\"linha-media\" vector-effect=\"non-scaling-stroke\"/>" +
+    "<circle cx=\"" + pu[0] + "\" cy=\"" + pu[1] + "\" r=\"2.5\" class=\"ponto-peso\" vector-effect=\"non-scaling-stroke\"/></svg>" +
+    "<p class=\"muted grafico-nota\">Linha cheia: carga · tracejada: 1RM estimado (Epley). De " + fmtKg(vMin) + " a " + fmtKg(vMax) + ".</p>";
+}
+function renderBuscaStats() {
+  const resEl = $("#busca-resultados");
+  const detEl = $("#busca-detalhe");
+  if (!resEl || !detEl) return;
+  const termo = chaveNome(buscaExercicioTxt || "");
+  const canonicos = exerciciosCanonicos()
+    .filter((ex) => !termo || chaveNome(ex.name).includes(termo))
+    .sort((a2, b2) => a2.name.localeCompare(b2.name, "pt-BR"));
+  if (!canonicos.length) {
+    resEl.innerHTML = "<p class=\"vazio\">Nenhum exercício com esse nome.</p>";
+    detEl.innerHTML = "";
+    return;
+  }
+  if (exercicioStatsId == null || !canonicos.some((ex) => Number(ex.id) === Number(exercicioStatsId))) {
+    exercicioStatsId = canonicos[0].id;
+  }
+  resEl.innerHTML = canonicos.slice(0, 8).map((ex) => {
+    const rec = recordeDo(ex.id);
+    const rm = melhor1RM(ex.id);
+    return "<button type=\"button\" class=\"busca-item" + (Number(ex.id) === Number(exercicioStatsId) ? " ativa" : "") +
+      "\" data-busca-ex=\"" + ex.id + "\"><span>" + esc(ex.name) + "</span>" +
+      "<small>" + (rec ? "recorde " + fmtKg(rec.loadKg) + (rec.sessao.perSide ? " c" : "") : "sem carga") +
+      (rm != null ? " · 1RM ≈ " + fmtKg(rm) : "") + "</small></button>";
+  }).join("");
+  resEl.querySelectorAll("[data-busca-ex]").forEach((b) =>
+    b.addEventListener("click", () => { exercicioStatsId = Number(b.dataset.buscaEx); renderBuscaStats(); }));
+  const ex = exercicioPorId(exercicioStatsId);
+  const feita = ultimaRealizada(ex.id);
+  const rmAtual = feita ? umRM(feita) : null;
+  const rmMelhor = melhor1RM(ex.id);
+  detEl.innerHTML = "<h4 class=\"hist-titulo\">" + esc(ex.name) + "</h4>" +
+    "<p class=\"ultima\">Última: <strong>" + (feita ? esc(fmtSessao(feita)) : "sem registro") + "</strong>" +
+    (rmAtual != null ? " · 1RM estimado: <strong>" + fmtKg(rmAtual) + "</strong>" : "") +
+    (rmMelhor != null ? " · melhor 1RM: <strong>" + fmtKg(rmMelhor) + "</strong>" : "") + "</p>" +
+    graficoEvolucaoExercicio(ex);
+}
+
+// ---------- Aba Peso ----------
+let periodoPeso = 90;
+function sequenciaPesos() {
+  const datas = new Set(pesosOrdenados().map((w) => w.date));
+  const cursor = parseData(hojeISO());
+  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  if (!datas.has(iso(cursor))) cursor.setDate(cursor.getDate() - 1);
+  let n = 0;
+  while (datas.has(iso(cursor))) { n++; cursor.setDate(cursor.getDate() - 1); }
+  return n;
+}
+function renderPeso() {
+  const wrap = $("#peso-conteudo");
+  if (!wrap) return;
+  const ultimo = ultimoPeso();
+  const v7 = variacaoPeso(7), v30 = variacaoPeso(30);
+  const streak = sequenciaPesos();
+  let html = "<div class=\"card\">";
+  if (ultimo) {
+    html += "<p class=\"ultima\">Atual: <strong>" + fmtKg(ultimo.kg) + "</strong> <span class=\"muted\">(" + fmtData(ultimo.date) + ")</span></p>" +
+      "<p class=\"sugestao\">Média de 7 dias: <strong>" + fmtKg(mediaMovel7(ultimo)) + "</strong>" +
+      (v7 != null ? " · 7 dias: " + fmtVariacao(v7) : "") +
+      (v30 != null ? " · 30 dias: " + fmtVariacao(v30) : "") + "</p>" +
+      "<p class=\"sugestao\">Sequência se pesando: <strong>" + streak + (streak === 1 ? " dia" : " dias") + "</strong></p>" +
+      "<div class=\"cfg-segmentos periodo-peso\" role=\"group\" aria-label=\"Período do gráfico\">" +
+      [30, 90, 365].map((p) => "<button type=\"button\" class=\"cfg-seg" + (periodoPeso === p ? " ativa" : "") +
+        "\" data-periodo-peso=\"" + p + "\">" + p + " dias</button>").join("") + "</div>" +
+      graficoPeso(periodoPeso);
+    if (state.weightGoalKg) {
+      const primeiro = pesosOrdenados()[0].kg;
+      const total = primeiro - state.weightGoalKg;
+      const feito = primeiro - ultimo.kg;
+      const pct = total !== 0 ? Math.max(0, Math.min(100, Math.round(feito / total * 100))) : 0;
+      const falta = Math.abs(ultimo.kg - state.weightGoalKg);
+      html += "<p class=\"sugestao\">Meta: <strong>" + fmtKg(state.weightGoalKg) + "</strong> · " +
+        (falta < 0.05 ? "meta atingida ✓" : "faltam " + fmtKg(falta)) + " (" + pct + "%)</p>" +
+        "<div class=\"meta-barra\"><div style=\"width:" + pct + "%\"></div></div>";
+    }
+  } else {
+    html += "<p class=\"vazio\">Nenhum peso registrado ainda.</p>";
+  }
+  html += "<div class=\"acoes-linha\"><button type=\"button\" class=\"btn btn-primario\" id=\"btn-peso-aba\">Registrar peso</button></div>" +
+    "<label>Meta de peso (kg, opcional)<span class=\"meta-linha\">" +
+    "<input id=\"meta-peso\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"Ex.: 80\" value=\"" +
+    (state.weightGoalKg || "") + "\">" +
+    "<button type=\"button\" class=\"btn btn-mini\" id=\"btn-meta-peso\">Salvar meta</button></span></label>" +
+    "</div>";
+  const pesos = pesosOrdenados().slice().reverse();
+  if (pesos.length) {
+    html += "<div class=\"card\"><h4 class=\"hist-titulo\">Histórico de peso</h4>";
+    for (const w of pesos.slice(0, 30)) {
+      html += "<div class=\"hist-item\"><div><strong>" + fmtKg(w.kg) + "</strong> <span class=\"muted\">" + fmtData(w.date) + "</span>" +
+        (w.note ? "<span class=\"obs\">" + esc(w.note) + "</span>" : "") +
+        "</div><button type=\"button\" class=\"btn btn-mini\" data-peso-editar=\"" + w.id + "\">Editar</button></div>";
+    }
+    html += "</div>";
+  }
+  wrap.innerHTML = html;
+  const btnPeso = wrap.querySelector("#btn-peso-aba");
+  if (btnPeso) btnPeso.addEventListener("click", () => abrirPeso(null));
+  wrap.querySelectorAll("[data-periodo-peso]").forEach((b) =>
+    b.addEventListener("click", () => { periodoPeso = Number(b.dataset.periodoPeso); renderPeso(); }));
   wrap.querySelectorAll("[data-peso-editar]").forEach((b) =>
     b.addEventListener("click", () => abrirPeso(Number(b.dataset.pesoEditar))));
   const btnMeta = wrap.querySelector("#btn-meta-peso");
@@ -1034,7 +1174,7 @@ function renderProgresso() {
     const v = Number(String(wrap.querySelector("#meta-peso").value).replace(",", "."));
     state.weightGoalKg = v > 0 ? v : null;
     saveState();
-    renderProgresso();
+    renderPeso();
   });
 }
 
@@ -1248,6 +1388,8 @@ function abrirForm(exerciseId, sessionId) {
       ? "Topo 1/2 — repita o topo nesta sessão para subir na próxima."
       : "");
   $("#f-igual-ultima").hidden = !ultimaBaseForm;
+  $("#f-repetir-salvar").hidden = !ultimaBaseForm || !!sessao;
+  $("#f-numero").value = numero;
   porLadoSelecionado = base ? !!base.perSide : ex.perSide;
   pcSelecionado = base ? !!base.bodyweight : false;
   pintarToggles();
@@ -1281,7 +1423,7 @@ $("#sheet-cancelar").addEventListener("click", fecharForm);
 $("#sheet-backdrop").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) fecharForm();
 });
-$("#f-igual-ultima").addEventListener("click", () => {
+function aplicarIgualUltima() {
   const base = ultimaBaseForm;
   if (!base) return;
   $("#f-carga").value = base.loadKg != null ? base.loadKg : "";
@@ -1297,6 +1439,12 @@ $("#f-igual-ultima").addEventListener("click", () => {
   montarReps(qtd, base.reps, referenciasForm());
   atualizarSugestaoForm();
   mostrarToast("Preenchido igual à última sessão — é só salvar.");
+}
+$("#f-igual-ultima").addEventListener("click", aplicarIgualUltima);
+$("#f-repetir-salvar").addEventListener("click", () => {
+  if (!ultimaBaseForm || !editando || editando.sessionId) return;
+  aplicarIgualUltima();
+  salvarSessao();
 });
 $("#f-add-serie").addEventListener("click", () => {
   const valores = repsDoForm();
@@ -1311,6 +1459,9 @@ $("#f-rem-serie").addEventListener("click", () => {
 
 $("#form-sessao").addEventListener("submit", (e) => {
   e.preventDefault();
+  salvarSessao();
+});
+function salvarSessao() {
   if (!editando) return;
   const ex = exercicioPorId(editando.exerciseId);
   const decisaoSel = decisaoSelecionada;
@@ -1340,13 +1491,15 @@ $("#form-sessao").addEventListener("submit", (e) => {
     note: $("#f-obs").value.trim() || null
   };
 
+  const numeroDigitado = Number($("#f-numero").value);
+  const numeroSessao = numeroDigitado >= 1 && numeroDigitado <= 999 ? Math.round(numeroDigitado) : null;
   if (editando.sessionId) {
     const s = state.sessions.find((x) => Number(x.id) === Number(editando.sessionId));
-    if (s) Object.assign(s, dados);
+    if (s) Object.assign(s, dados, numeroSessao ? { sessionNumber: numeroSessao } : {});
   } else {
     const novoId = state.sessions.length ? Math.max(...state.sessions.map((s) => Number(s.id) || 0)) + 1 : 1;
     state.sessions.push(Object.assign(
-      { id: novoId, sessionNumber: proximoNumero(ex.id), rawText: null }, dados));
+      { id: novoId, sessionNumber: numeroSessao || proximoNumero(ex.id), rawText: null }, dados));
   }
   if (!saveState()) { mostrarToast("Não consegui salvar neste aparelho."); return; }
   const eraNovo = !editando.sessionId;
@@ -1365,7 +1518,7 @@ $("#form-sessao").addEventListener("submit", (e) => {
       setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
     }
   }
-});
+}
 
 $("#f-apagar").addEventListener("click", () => {
   if (!editando || !editando.sessionId) return;
@@ -1398,7 +1551,7 @@ function abrirExercicio(exerciseId) {
   const selDia = $("#ex-dia");
   selDia.innerHTML = DIAS.filter((d) => !ehDescanso(d.key))
     .map((d) => "<option value=\"" + d.key + "\">" + d.nome + " · " + esc(d.treino) + "</option>").join("");
-  selDia.value = ex ? ex.dayKey : diaSelecionado;
+  selDia.value = ex ? ex.dayKey : (ehDescanso(diaSelecionado) ? proximoTreinoApos(diaSelecionado) : diaSelecionado);
   $("#ex-nome").value = ex ? ex.name : "";
   $("#ex-grupo").value = ex ? ex.groupName : "";
   $("#ex-series").value = ex ? ex.targetSets : 3;
@@ -1409,9 +1562,31 @@ function abrirExercicio(exerciseId) {
   pintarExPorLado();
   $("#ex-msg").textContent = "";
   $("#ex-apagar").hidden = !ex;
+  $("#ex-mover-linha").hidden = !ex;
+  pintarPosicaoExercicio();
   $("#ex-sheet-backdrop").hidden = false;
   document.body.style.overflow = "hidden";
 }
+function pintarPosicaoExercicio() {
+  const el = $("#ex-posicao");
+  if (!el || !editandoExercicio) return;
+  const ex = exercicioPorId(editandoExercicio);
+  if (!ex) return;
+  const doDia = state.exercises.filter((e) => e.dayKey === ex.dayKey)
+    .sort((a2, b2) => a2.sortOrder - b2.sortOrder);
+  const i = doDia.findIndex((e) => Number(e.id) === Number(ex.id));
+  el.textContent = (i + 1) + " de " + doDia.length + " em " + diaInfo(ex.dayKey).nome;
+}
+$("#ex-mover-cima").addEventListener("click", () => {
+  if (!editandoExercicio) return;
+  moverExercicio(editandoExercicio, -1);
+  pintarPosicaoExercicio();
+});
+$("#ex-mover-baixo").addEventListener("click", () => {
+  if (!editandoExercicio) return;
+  moverExercicio(editandoExercicio, 1);
+  pintarPosicaoExercicio();
+});
 function fecharExercicio() {
   $("#ex-sheet-backdrop").hidden = true;
   document.body.style.overflow = "";
@@ -1431,7 +1606,8 @@ $("#form-exercicio").addEventListener("submit", (e) => {
   const descanso = Number($("#ex-descanso").value);
   // Faixa digitada invertida (ex.: 12–10): corrige a ordem em vez de recusar.
   if (repMin >= 1 && repMax >= 1 && repMin > repMax) { const t = repMin; repMin = repMax; repMax = t; }
-  const erro = !nome ? "Dê um nome ao exercício."
+  const erro = !$("#ex-dia").value ? "Todos os dias estão marcados como descanso. Desmarque um dia em Editar dia."
+    : !nome ? "Dê um nome ao exercício."
     : !(series >= 1 && series <= 10) ? "Séries: use um número de 1 a 10."
     : !(repMin >= 1 && repMax >= repMin) ? "Confira a faixa de repetições."
     : !(descanso >= 10 && descanso <= 600) ? "Descanso: use de 10 a 600 segundos."
@@ -1445,24 +1621,27 @@ $("#form-exercicio").addEventListener("submit", (e) => {
   }
   $("#ex-msg").classList.remove("msg-erro");
   // Parâmetros compartilhados: valem para o exercício em TODOS os dias em que
-  // ele aparece (mesmo nome = mesmo exercício). Dia/grupo/ordem são de cada dia.
+  // ele aparece (mesmo nome = mesmo exercício). A faixa de repetições é de
+  // cada dia (não unificar): editar a faixa de sexta não muda a de segunda.
   const parametros = {
-    name: nome, targetSets: series, repMin, repMax,
+    name: nome, targetSets: series,
     restSeconds: descanso, restLabel: rotuloDescanso(descanso), perSide: exPorLado
   };
+  const faixaDoDia = { repMin, repMax };
   let alvo;
   if (editandoExercicio) {
     alvo = exercicioPorId(editandoExercicio);
     if (!alvo) { $("#ex-msg").textContent = "Exercício não encontrado. Feche e tente de novo."; return; }
     const vinculados = exerciciosVinculados(alvo);
     for (const v of vinculados) Object.assign(v, parametros);
+    Object.assign(alvo, faixaDoDia);
     alvo.dayKey = $("#ex-dia").value;
     alvo.groupName = $("#ex-grupo").value.trim() || "Geral";
     diaSelecionado = alvo.dayKey;
   } else {
     const novoId = state.exercises.length ? Math.max(...state.exercises.map((x) => Number(x.id) || 0)) + 1 : 1;
     const ordem = state.exercises.length ? Math.max(...state.exercises.map((x) => Number(x.sortOrder) || 0)) + 1 : 0;
-    alvo = Object.assign({ id: novoId, sortOrder: ordem, dayKey: $("#ex-dia").value, groupName: $("#ex-grupo").value.trim() || "Geral" }, parametros);
+    alvo = Object.assign({ id: novoId, sortOrder: ordem, dayKey: $("#ex-dia").value, groupName: $("#ex-grupo").value.trim() || "Geral" }, parametros, faixaDoDia);
     state.exercises.push(alvo);
     // Se já existe o mesmo exercício em outro dia, os parâmetros valem para todos.
     for (const v of exerciciosVinculados(alvo)) Object.assign(v, parametros);
@@ -1502,7 +1681,8 @@ function abrirPeso(pesoId) {
   editandoPeso = pesoId;
   const w = pesoId ? state.weights.find((x) => x.id === pesoId) : null;
   $("#peso-sheet-titulo").textContent = w ? "Editar peso" : "Registrar peso";
-  $("#p-kg").value = w ? w.kg : "";
+  const ultimo = ultimoPeso();
+  $("#p-kg").value = w ? w.kg : (ultimo ? ultimo.kg : "");
   $("#p-data").value = w ? w.date : hojeISO();
   $("#p-obs").value = w && w.note ? w.note : "";
   $("#p-msg").textContent = "";
@@ -1541,6 +1721,12 @@ $("#form-peso").addEventListener("submit", (e) => {
   fecharPeso();
   render();
 });
+document.querySelectorAll("[data-peso-delta]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const campo = $("#p-kg");
+    const atual = Number(String(campo.value).replace(",", ".")) || (ultimoPeso() ? ultimoPeso().kg : 0);
+    campo.value = Math.max(0, Math.round((atual + Number(b.dataset.pesoDelta)) * 10) / 10);
+  }));
 $("#p-apagar").addEventListener("click", () => {
   if (!editandoPeso) return;
   if (!confirm("Apagar este registro de peso?")) return;
@@ -1612,7 +1798,8 @@ function montarBackup() {
     weights: state.weights,
     weightGoalKg: state.weightGoalKg,
     programStart: state.programStart,
-    settings: state.settings
+    settings: state.settings,
+    daySettings: state.daySettings
   };
 }
 function validarBackup(obj) {
@@ -1658,7 +1845,7 @@ $("#input-importar").addEventListener("change", async (e) => {
       " sessões e " + obj.weights.length + " registros de peso?\n\nIsso substitui os dados atuais deste aparelho (" +
       state.sessions.length + " sessões).");
     if (!ok) return;
-    state = { version: BACKUP_VERSION, exercises: obj.exercises, sessions: obj.sessions, weights: obj.weights, weightGoalKg: obj.weightGoalKg, programStart: obj.programStart, settings: obj.settings };
+    state = { version: BACKUP_VERSION, exercises: obj.exercises, sessions: obj.sessions, weights: obj.weights, weightGoalKg: obj.weightGoalKg, programStart: obj.programStart, settings: obj.settings, daySettings: obj.daySettings };
     saveState();
     render();
     $("#dados-msg").textContent = "Backup importado: " + obj.sessions.length + " sessões neste aparelho.";
@@ -1733,13 +1920,13 @@ function aplicarImportacaoPesos() {
     if (existente) { existente.kg = r.kg; substituidos++; }
     else { state.weights.push({ id: proximoId++, date: r.date, kg: r.kg, note: null }); novos++; }
   }
-  if (!saveState()) { $("#dados-msg").textContent = "Não consegui salvar neste aparelho."; return; }
+  if (!saveState()) { $("#pesos-msg").textContent = "Não consegui salvar neste aparelho."; return; }
   const total = pesosImportacao.registros.length;
   pesosImportacao = null;
   $("#pesos-texto").value = "";
   render();
   pintarPreviaPesos();
-  $("#dados-msg").textContent = "Pesos importados: " + total + " registros (" + novos + " novos, " + substituidos + " atualizados).";
+  $("#pesos-msg").textContent = "Pesos importados: " + total + " registros (" + novos + " novos, " + substituidos + " atualizados).";
   mostrarToast("Pesos importados ✓");
 }
 $("#btn-pesos-previa").addEventListener("click", () => {
@@ -1755,14 +1942,14 @@ $("#input-pesos-arquivo").addEventListener("change", async (e) => {
     pesosImportacao = analisarPesosTexto($("#pesos-texto").value);
     pintarPreviaPesos();
   } catch (err) {
-    $("#dados-msg").textContent = "Não consegui ler o arquivo de pesos.";
+    $("#pesos-msg").textContent = "Não consegui ler o arquivo de pesos.";
   }
 });
 
 function historicoTexto() {
   const linhas = ["#Treino", ""];
   for (const dia of DIAS) {
-    linhas.push(dia.nome.toUpperCase() + " | " + dia.treino.toUpperCase(), "");
+    linhas.push(dia.nome.toUpperCase() + " | " + diaInfo(dia.key).treino.toUpperCase(), "");
     if (ehDescanso(dia.key)) continue;
     let grupo = null;
     const exercicios = state.exercises.filter((e) => e.dayKey === dia.key)
@@ -1803,6 +1990,57 @@ $("#btn-reset").addEventListener("click", () => {
   saveState();
   render();
   $("#dados-msg").textContent = "Dados apagados. Estrutura inicial restaurada.";
+});
+
+
+// ---------- Editar dia (foco e descanso) ----------
+let diaDescansoSelecionado = false;
+function pintarDiaDescanso() {
+  const b = $("#dia-descanso");
+  b.classList.toggle("ativa", diaDescansoSelecionado);
+  b.setAttribute("aria-checked", diaDescansoSelecionado ? "true" : "false");
+  b.setAttribute("aria-label", "Dia de descanso: " + (diaDescansoSelecionado ? "ligado" : "desligado"));
+}
+function abrirDia() {
+  const info = diaInfo(diaSelecionado);
+  $("#dia-sheet-titulo").textContent = "Editar " + info.nome.toLowerCase();
+  $("#dia-foco").value = info.treino;
+  diaDescansoSelecionado = !!info.rest;
+  pintarDiaDescanso();
+  $("#dia-msg").textContent = "";
+  $("#dia-sheet-backdrop").hidden = false;
+  document.body.style.overflow = "hidden";
+}
+function fecharDia() {
+  $("#dia-sheet-backdrop").hidden = true;
+  document.body.style.overflow = "";
+}
+$("#btn-editar-dia").addEventListener("click", abrirDia);
+$("#btn-add-ex-topo").addEventListener("click", () => abrirExercicio(null));
+$("#dia-descanso").addEventListener("click", () => {
+  diaDescansoSelecionado = !diaDescansoSelecionado;
+  pintarDiaDescanso();
+});
+$("#dia-sheet-fechar").addEventListener("click", fecharDia);
+$("#dia-cancelar").addEventListener("click", fecharDia);
+$("#dia-sheet-backdrop").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) fecharDia();
+});
+$("#form-dia").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const foco = $("#dia-foco").value.trim();
+  if (!diaDescansoSelecionado && !foco) {
+    $("#dia-msg").textContent = "Dê um nome ao foco do treino (ex.: Push).";
+    return;
+  }
+  state.daySettings[diaSelecionado] = {
+    focus: foco || diaConfig(diaSelecionado).focus,
+    rest: diaDescansoSelecionado
+  };
+  if (!saveState()) { $("#dia-msg").textContent = "Não consegui salvar neste aparelho."; return; }
+  fecharDia();
+  render();
+  mostrarToast("Dia salvo ✓");
 });
 
 // ---------- Navegação e inicialização ----------
