@@ -1752,6 +1752,10 @@ function abrirForm(exerciseId, sessionId) {
   $("#sheet-titulo").textContent = (sessao ? "Editar" : "Registrar") + " " + diaInfo(ex.dayKey).curto + " S" + numero;
   $("#form-exercicio-nome").textContent = ex.name + " · " + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax +
     " · descanso " + ex.restLabel;
+  // Data e número S são automáticos (hoje / próximo S do dia); ao editar,
+  // a sessão mantém a data e o S originais. Aqui é só informação.
+  $("#form-sessao-info").textContent = diaInfo(ex.dayKey).curto + " S" + numero +
+    " · " + (sessao ? fmtDataSessaoCurta(sessao) : "hoje");
   // Nova sessão: pré-preenche com a última sessão realizada (carga, c/PC e reps),
   // para ele só ajustar o que mudou. Editando: usa os valores da própria sessão.
   const base = sessao || ultimaRealizada(exerciseId);
@@ -1763,13 +1767,10 @@ function abrirForm(exerciseId, sessionId) {
     : (!sessao && ultimaBaseForm && confirmacaoAtual(ex) === 1
       ? "Topo 1/2 — repita o topo nesta sessão para subir na próxima."
       : "");
-  $("#f-igual-ultima").hidden = !ultimaBaseForm;
   $("#f-repetir-salvar").hidden = !ultimaBaseForm || !!sessao;
-  $("#f-numero").value = numero;
   porLadoSelecionado = base ? !!base.perSide : ex.perSide;
   pcSelecionado = base ? !!base.bodyweight : false;
   pintarToggles();
-  $("#f-data").value = sessao && sessao.date ? sessao.date : new Date().toISOString().slice(0, 10);
   naoRealizadoSelecionado = !!(sessao && (sessao.status === "skipped" || sessao.decision === "X"));
   pintarRealizado();
   if (sessao && sessao.decision === "PC") pcSelecionado = true;
@@ -1814,9 +1815,9 @@ function aplicarIgualUltima() {
   const qtd = base.reps && base.reps.length ? base.reps.length : 3;
   montarReps(qtd, base.reps, referenciasForm());
   atualizarSugestaoForm();
-  mostrarToast("Preenchido igual à última sessão — é só salvar.");
 }
-$("#f-igual-ultima").addEventListener("click", aplicarIgualUltima);
+// "Salvar igual à última": restaura carga/reps da última sessão (sem o
+// aumento automático do 2/2) e salva na hora.
 $("#f-repetir-salvar").addEventListener("click", () => {
   if (!ultimaBaseForm || !editando || editando.sessionId) return;
   aplicarIgualUltima();
@@ -1855,6 +1856,10 @@ function salvarSessao() {
   }
   if (pc && !decisao) decisao = "PC";
 
+  // Data e S automáticos: sessão nova entra com a data de hoje e o próximo S
+  // do dia; editando, a sessão mantém a data e o S originais.
+  const sessaoOriginal = editando.sessionId
+    ? state.sessions.find((x) => Number(x.id) === Number(editando.sessionId)) : null;
   const dados = {
     exerciseId: ex.id,
     loadKg: carga,
@@ -1863,19 +1868,16 @@ function salvarSessao() {
     reps,
     decision: decisao,
     status: naoRealizado ? "skipped" : (reps.length ? "done" : "partial"),
-    date: $("#f-data").value || null,
+    date: sessaoOriginal ? (sessaoOriginal.date || null) : hojeISO(),
     note: $("#f-obs").value.trim() || null
   };
 
-  const numeroDigitado = Number($("#f-numero").value);
-  const numeroSessao = numeroDigitado >= 1 && numeroDigitado <= 999 ? Math.round(numeroDigitado) : null;
-  if (editando.sessionId) {
-    const s = state.sessions.find((x) => Number(x.id) === Number(editando.sessionId));
-    if (s) Object.assign(s, dados, numeroSessao ? { sessionNumber: numeroSessao } : {});
+  if (sessaoOriginal) {
+    Object.assign(sessaoOriginal, dados);
   } else {
     const novoId = state.sessions.length ? Math.max(...state.sessions.map((s) => Number(s.id) || 0)) + 1 : 1;
     state.sessions.push(Object.assign(
-      { id: novoId, sessionNumber: numeroSessao || proximoNumero(ex.id), rawText: null }, dados));
+      { id: novoId, sessionNumber: proximoNumero(ex.id), rawText: null }, dados));
   }
   if (!saveState()) { mostrarToast("Não consegui salvar neste aparelho."); return; }
   const eraNovo = !editando.sessionId;

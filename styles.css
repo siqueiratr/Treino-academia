@@ -359,6 +359,7 @@ button{font-family:inherit}
 form label,.campo{display:block; font-size:15px; font-weight:600; margin-top:10px}
 .campo-rotulo{display:block; margin-bottom:5px}
 #form-exercicio-nome{font-size:17px; font-weight:700; color:var(--text); margin:8px 0 0}
+.sessao-info{font-size:13px; color:var(--muted); margin:2px 0 0}
 form input[type="number"],form input[type="date"],form textarea{
   width:100%; min-height:44px; padding:8px 12px; font-size:16px; font-family:inherit;
   font-variant-numeric:tabular-nums;
