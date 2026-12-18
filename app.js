@@ -192,17 +192,27 @@ function ordemDia(dayKey) {
   const i = DIAS.findIndex((d) => d.key === dayKey);
   return i < 0 ? 99 : i;
 }
-// Ordem cronológica do histórico unificado: sessões sem data (histórico antigo
-// do bloco de notas) vêm primeiro, ordenadas por número e dia da semana;
-// depois as com data, por data.
+// Data efetiva de uma sessão: a data real, se houver; sessões antigas sem data
+// (bloco de notas) são datadas pelo número S do SEU dia: Semana 1 começa em
+// state.programStart (segunda 02/11/2026), então S1 seg = 02/11, S1 sex = 06/11,
+// S7 seg = 14/12, S7 sex = 18/12. Seg e Sex da mesma semana S caem na MESMA
+// semana do programa — nunca viram "mais uma semana".
+function dataEfetivaSessao(sessao) {
+  if (sessao.date) return parseData(sessao.date);
+  const ex = exercicioPorId(sessao.exerciseId);
+  const ini = inicioPrograma();
+  const d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate());
+  d.setDate(d.getDate() + ((Number(sessao.sessionNumber) || 1) - 1) * 7 + (ex ? ordemDia(ex.dayKey) : 0));
+  return d;
+}
+function semanaSessao(sessao) {
+  return semanaProgramaDe(dataEfetivaSessao(sessao));
+}
+// Ordem cronológica do histórico combinado: por data efetiva (semana do
+// programa e dia da semana), desempate pelo id.
 function ordenarSessoes(a, b) {
-  const ga = a.date ? 1 : 0, gb = b.date ? 1 : 0;
-  if (ga !== gb) return ga - gb;
-  if (a.date && b.date && a.date !== b.date) return a.date < b.date ? -1 : 1;
-  if ((a.sessionNumber || 0) !== (b.sessionNumber || 0)) return (a.sessionNumber || 0) - (b.sessionNumber || 0);
-  const ea = exercicioPorId(a.exerciseId), eb = exercicioPorId(b.exerciseId);
-  const da = ea ? ordemDia(ea.dayKey) : 99, db = eb ? ordemDia(eb.dayKey) : 99;
-  if (da !== db) return da - db;
+  const da = dataEfetivaSessao(a), db = dataEfetivaSessao(b);
+  if (da && db && da.getTime() !== db.getTime()) return da.getTime() - db.getTime();
   return (a.id || 0) - (b.id || 0);
 }
 function sessoesDo(exerciseId) {
@@ -211,10 +221,16 @@ function sessoesDo(exerciseId) {
     .filter((s) => ids.has(Number(s.exerciseId)))
     .sort(ordenarSessoes);
 }
-// Número S exibido: posição no histórico unificado do exercício (1-based).
-function numeroExibicao(sessao, lista) {
-  const i = lista.findIndex((s) => Number(s.id) === Number(sessao.id));
-  return i >= 0 ? i + 1 : (sessao.sessionNumber || 1);
+// Número S é POR DIA/ocorrência: Seg S7 e Sex S7 coexistem na Semana 7.
+// O número gravado na sessão (sessionNumber) é o do dia em que ela foi feita.
+function numeroExibicao(sessao) {
+  return Number(sessao.sessionNumber) || 1;
+}
+// Rótulo da sessão: exercícios vinculados mostram o dia ("Seg S7", "Sex S7").
+function rotuloSessao(sessao) {
+  const ex = exercicioPorId(sessao.exerciseId);
+  const prefixo = ex && exerciciosVinculados(ex).length > 1 ? diaInfo(ex.dayKey).curto + " " : "";
+  return prefixo + "S" + numeroExibicao(sessao);
 }
 function ultimaSessao(exerciseId) {
   const lista = sessoesDo(exerciseId);
@@ -224,8 +240,10 @@ function ultimaRealizada(exerciseId) {
   const lista = sessoesDo(exerciseId).filter((s) => s.status !== "skipped" && s.reps && s.reps.length);
   return lista.length ? lista[lista.length - 1] : null;
 }
+// Próximo S é do DIA atual: maior S já registrado naquele dia + 1.
 function proximoNumero(exerciseId) {
-  return sessoesDo(exerciseId).length + 1;
+  const proprias = state.sessions.filter((s) => Number(s.exerciseId) === Number(exerciseId));
+  return proprias.length ? Math.max(...proprias.map((s) => Number(s.sessionNumber) || 0)) + 1 : 1;
 }
 // Um representante por exercício vinculado (para estatísticas sem duplicar).
 function exerciciosCanonicos() {
@@ -319,8 +337,12 @@ function semanaAtualPrograma() {
 function fmtDataCurta(d) {
   return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
 }
+function sessoesFeitas() {
+  return state.sessions.filter((s) => s.status !== "skipped" && s.reps && s.reps.length);
+}
 function sessoesDaSemanaPrograma(n) {
-  return sessoesFeitasComData().filter((s) => semanaProgramaDe(parseData(s.date)) === n);
+  // Inclui sessões sem data, posicionadas pela semana do seu número S.
+  return sessoesFeitas().filter((s) => semanaSessao(s) === n);
 }
 function fmtKg(v) {
   if (v == null || isNaN(v)) return "—";
@@ -335,12 +357,9 @@ function volumeSessao(s) {
   const reps = s.reps.reduce((a, r) => a + (Number(r) || 0), 0);
   return s.loadKg * reps * (s.perSide ? 2 : 1);
 }
-function sessoesFeitasComData() {
-  return state.sessions.filter((s) => s.date && s.status !== "skipped" && s.reps && s.reps.length);
-}
 function volumeEntre(inicio, fim) {
-  return sessoesFeitasComData()
-    .filter((s) => { const d = parseData(s.date); return d >= inicio && d <= fim; })
+  return sessoesFeitas()
+    .filter((s) => { const d = dataEfetivaSessao(s); return d && d >= inicio && d <= fim; })
     .reduce((a, s) => a + volumeSessao(s), 0);
 }
 function pesosOrdenados() {
@@ -520,7 +539,7 @@ function renderExercicios() {
         " · descanso " + esc(ex.restLabel) + (ex.perSide ? " · carga por lado (c)" : "") + vinculoTxt + "</div>" +
       "</div>" + selo + "</div>" +
       "<p class=\"ultima\">" + (ultima
-        ? "S" + numeroExibicao(ultima, listaEx) + ": <strong>" + esc(fmtSessao(ultima)) + "</strong>" +
+        ? rotuloSessao(ultima) + ": <strong>" + esc(fmtSessao(ultima)) + "</strong>" +
           (ultima.date ? " <span class=\"muted\">(" + fmtData(ultima.date) + ")</span>" : "")
         : "Nenhuma sessão registrada") + "</p>" +
       "<p class=\"sugestao\">" + sugTxt + "</p>" +
@@ -541,11 +560,8 @@ function renderExercicios() {
       html += "<div class=\"historico\"><h4>Histórico</h4>" + sparkline(ex);
       if (!lista.length) html += "<p class=\"vazio\">Nenhuma sessão ainda.</p>";
       for (const s of lista) {
-        const origem = exercicioPorId(s.exerciseId);
-        const origemTxt = vinculados.length > 1 && origem
-          ? " <span class=\"muted\">· " + diaInfo(origem.dayKey).curto + "</span>" : "";
-        html += "<div class=\"hist-item\"><div><strong>S" + numeroExibicao(s, listaEx) + "</strong> · " + esc(fmtSessao(s)) +
-          (s.date ? " <span class=\"muted\">" + fmtData(s.date) + "</span>" : "") + origemTxt +
+        html += "<div class=\"hist-item\"><div><strong>" + rotuloSessao(s) + "</strong> · " + esc(fmtSessao(s)) +
+          (s.date ? " <span class=\"muted\">" + fmtData(s.date) + "</span>" : "") +
           (s.note ? "<span class=\"obs\">" + esc(s.note) + "</span>" : "") +
           (s.rawText ? "<span class=\"obs\">Original: " + esc(s.rawText) + "</span>" : "") +
           "</div><button type=\"button\" class=\"btn btn-mini\" data-editar=\"" + s.exerciseId + ":" + s.id + "\">Editar</button></div>";
@@ -617,7 +633,7 @@ function graficoBarrasSemanas() {
   }).join("");
   return "<svg class=\"grafico\" viewBox=\"0 0 100 88\" preserveAspectRatio=\"none\" aria-label=\"Volume por semana do programa\">" + barras + "</svg>" +
     "<p class=\"muted grafico-nota\">Volume = carga × reps (por lado ×2), por semana do programa" +
-    (de > 1 ? " (últimas 12 semanas)" : "") + ". Sessões sem data não entram nas semanas.</p>";
+    (de > 1 ? " (últimas 12 semanas)" : "") + ". Sessões antigas sem data entram na semana do seu número S.</p>";
 }
 
 function graficoPeso() {
@@ -656,10 +672,12 @@ function recordeDo(exerciseId) {
 function renderProgresso() {
   const wrap = $("#progresso-conteudo");
   const hoje = parseData(hojeISO());
-  const feitas = sessoesFeitasComData();
+  const feitas = sessoesFeitas();
   const diasComTreino = (dias) => {
     const ini = new Date(hoje); ini.setDate(ini.getDate() - (dias - 1));
-    return new Set(feitas.filter((s) => parseData(s.date) >= ini).map((s) => s.date)).size;
+    return new Set(feitas
+      .filter((s) => dataEfetivaSessao(s) >= ini)
+      .map((s) => dataEfetivaSessao(s).toDateString())).size;
   };
   const ini7 = new Date(hoje); ini7.setDate(ini7.getDate() - 6);
   const vol7 = volumeEntre(ini7, hoje);
@@ -669,15 +687,15 @@ function renderProgresso() {
   const sessoesSemanaAtual = sessoesDaSemanaPrograma(semanaAtual);
   const volSemanaAtual = sessoesSemanaAtual.reduce((a, s) => a + volumeSessao(s), 0);
   // Sequência de semanas do programa com treino (atual ou anterior)
-  const semanasComTreino = new Set(feitas.map((s) => semanaProgramaDe(parseData(s.date))).filter((n) => n > 0));
+  const semanasComTreino = new Set(feitas.map((s) => semanaSessao(s)).filter((n) => n > 0));
   let sequencia = 0;
   let cursorN = semanaAtual;
   if (!semanasComTreino.has(cursorN)) cursorN--;
   while (cursorN >= 1 && semanasComTreino.has(cursorN)) { sequencia++; cursorN--; }
   // Totais gerais: sessões sem data contam aqui, mas fora das semanas.
-  const todasFeitas = state.sessions.filter((s) => s.status !== "skipped" && s.reps && s.reps.length);
+  const todasFeitas = feitas;
   const semData = todasFeitas.filter((s) => !s.date).length;
-  const antesPrograma = feitas.filter((s) => semanaProgramaDe(parseData(s.date)) === 0).length;
+  const antesPrograma = feitas.filter((s) => s.date && semanaProgramaDe(parseData(s.date)) === 0).length;
   const volumeTotal = todasFeitas.reduce((a, s) => a + volumeSessao(s), 0);
   const repsTotal = todasFeitas.reduce((a, s) => a + s.reps.reduce((x, r) => x + (Number(r) || 0), 0), 0);
 
@@ -697,7 +715,7 @@ function renderProgresso() {
     "</div>" +
     "<div class=\"card\"><p class=\"ultima\">Total geral: <strong>" + todasFeitas.length + " sessões</strong> · " +
     "<strong>" + fmtVolume(volumeTotal) + "</strong> · <strong>" + repsTotal.toLocaleString("pt-BR") + " reps</strong></p>" +
-    (semData ? "<p class=\"sugestao\">" + semData + " sessões sem data contam no total geral, mas ficam fora das semanas do programa.</p>" : "") +
+    (semData ? "<p class=\"sugestao\">" + semData + " sessões antigas sem data são posicionadas nas semanas pelo número S de cada dia (S1 na Semana 1, S2 na Semana 2…).</p>" : "") +
     (antesPrograma ? "<p class=\"sugestao\">" + antesPrograma + " sessões com data anterior ao início do programa também ficam fora das semanas.</p>" : "") +
     "</div>" +
     "<h3 class=\"grupo-titulo\">Volume por semana do programa</h3>" +
@@ -709,7 +727,7 @@ function renderProgresso() {
   for (let n = semanaAtual; n >= 1; n--) {
     const faixa = faixaSemanaPrograma(n);
     const lista = sessoesDaSemanaPrograma(n);
-    const treinos = new Set(lista.map((s) => s.date)).size;
+    const treinos = new Set(lista.map((s) => dataEfetivaSessao(s).toDateString())).size;
     const vol = lista.reduce((a, s) => a + volumeSessao(s), 0);
     html += "<div class=\"hist-item\"><div><strong>S" + n + "</strong> <span class=\"muted\">" +
       fmtDataCurta(faixa.ini) + "–" + fmtDataCurta(faixa.fim) + "</span>" +
@@ -731,7 +749,7 @@ function renderProgresso() {
   for (const { ex, rec } of recordes) {
     html += "<article class=\"card progresso-item\" data-ir=\"" + ex.dayKey + "\">" +
       "<div class=\"ex-cabecalho\"><div><h3 class=\"ex-nome\">" + esc(ex.name) + "</h3>" +
-      "<div class=\"ex-meta\">" + diasVinculadosTxt(ex) + " · S" + numeroExibicao(rec.sessao, sessoesDo(ex.id)) +
+      "<div class=\"ex-meta\">" + diasVinculadosTxt(ex) + " · " + rotuloSessao(rec.sessao) +
       (rec.sessao.date ? " · " + fmtData(rec.sessao.date) : "") + "</div></div>" +
       "<span class=\"selo up\">" + fmtKg(rec.loadKg) + (rec.sessao.perSide ? " c" : "") + "</span></div></article>";
   }
@@ -756,10 +774,10 @@ function renderProgresso() {
   // Parados há muito tempo
   const parados = [];
   for (const ex of canonicos) {
-    const comData = sessoesDo(ex.id).filter((s) => s.date && s.status !== "skipped");
-    if (!comData.length) continue;
-    const ultima = comData[comData.length - 1];
-    const dias = diasEntre(parseData(ultima.date), hoje);
+    const realizadas = sessoesDo(ex.id).filter((s) => s.status !== "skipped" && s.reps && s.reps.length);
+    if (!realizadas.length) continue;
+    const ultima = realizadas[realizadas.length - 1];
+    const dias = diasEntre(dataEfetivaSessao(ultima), hoje);
     if (dias >= 21) parados.push({ ex, dias });
   }
   parados.sort((a, b) => b.dias - a.dias);
@@ -828,7 +846,7 @@ function renderProgresso() {
         "<div class=\"ex-cabecalho\"><div><h3 class=\"ex-nome\">" + esc(ex.name) + "</h3>" +
         "<div class=\"ex-meta\">" + diasVinculadosTxt(ex) + " · " + esc(ex.groupName) + " · " +
         ex.targetSets + "x" + ex.repMin + "-" + ex.repMax + "</div></div></div>" +
-        "<p class=\"ultima\">" + (feita ? "S" + numeroExibicao(feita, sessoesDo(ex.id)) + ": <strong>" + esc(fmtSessao(feita)) + "</strong>" : "Sem sessão realizada") + "</p></article>";
+        "<p class=\"ultima\">" + (feita ? rotuloSessao(feita) + ": <strong>" + esc(fmtSessao(feita)) + "</strong>" : "Sem sessão realizada") + "</p></article>";
     }
     return html;
   }
@@ -977,9 +995,9 @@ function abrirForm(exerciseId, sessionId) {
   const ex = exercicioPorId(exerciseId);
   const sessao = sessionId ? state.sessions.find((s) => Number(s.id) === Number(sessionId)) : null;
   editando = { exerciseId: sessao ? sessao.exerciseId : exerciseId, sessionId };
-  const numero = sessao ? numeroExibicao(sessao, sessoesDo(sessao.exerciseId)) : proximoNumero(exerciseId);
-  $("#sheet-titulo").textContent = (sessao ? "Editar" : "Registrar") + " S" + numero;
-  $("#form-exercicio").textContent = ex.name + " · " + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax +
+  const numero = sessao ? numeroExibicao(sessao) : proximoNumero(exerciseId);
+  $("#sheet-titulo").textContent = (sessao ? "Editar" : "Registrar") + " " + diaInfo(ex.dayKey).curto + " S" + numero;
+  $("#form-exercicio-nome").textContent = ex.name + " · " + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax +
     " · descanso " + ex.restLabel;
   // Nova sessão: pré-preenche com a última sessão realizada (carga, c/PC e reps),
   // para ele só ajustar o que mudou. Editando: usa os valores da própria sessão.
@@ -1137,9 +1155,11 @@ $("#form-exercicio").addEventListener("submit", (e) => {
   if (erro) {
     const msg = $("#ex-msg");
     msg.textContent = erro;
+    msg.classList.add("msg-erro");
     msg.scrollIntoView({ block: "center" });
     return;
   }
+  $("#ex-msg").classList.remove("msg-erro");
   // Parâmetros compartilhados: valem para o exercício em TODOS os dias em que
   // ele aparece (mesmo nome = mesmo exercício). Dia/grupo/ordem são de cada dia.
   const parametros = {
@@ -1465,9 +1485,9 @@ function historicoTexto() {
       if (ex.groupName !== grupo) { grupo = ex.groupName; linhas.push(grupo.toUpperCase()); }
       linhas.push(ex.name + " | " + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax + " | " + ex.restLabel);
       const unificadas = sessoesDo(ex.id);
-      // No texto, cada dia lista só as sessões feitas nele, com o número S global.
+      // No texto, cada dia lista só as sessões feitas nele, com o S daquele dia.
       for (const s of unificadas.filter((x) => Number(x.exerciseId) === Number(ex.id))) {
-        const n = numeroExibicao(s, unificadas);
+        const n = numeroExibicao(s);
         if (s.status === "skipped" || s.decision === "X") { linhas.push("S" + n + ": não"); continue; }
         const reps = s.reps && s.reps.length ? " " + s.reps.join("/") : "";
         const dec = s.decision === "up" ? " - SUBIR"
