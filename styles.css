@@ -681,3 +681,55 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
 .home-peso-topo{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
 .home-peso-valor{font-family:var(--display); font-size:30px; letter-spacing:.02em}
 .home-spark{width:100%}
+
+/* v18: Estatísticas resumidas — visão abrangente primeiro, detalhe sob demanda */
+#view-progresso .grupo-titulo{margin:14px 2px 6px}
+.resumo-semana{padding:10px 12px}
+.resumo-semana-numeros{display:flex; flex-wrap:wrap; gap:6px 16px; font-size:14px}
+.resumo-semana-numeros strong{font-family:var(--display); font-size:21px; letter-spacing:.02em}
+.resumo-destaque{margin:8px 0 0; font-size:14px; line-height:1.45}
+.link-ex{background:none; border:none; padding:0; font:inherit; font-weight:700; color:var(--accent-ink); cursor:pointer; text-decoration:underline; text-underline-offset:2px}
+.resumo-decisoes{margin-top:8px}
+.chips-prog{display:flex; flex-wrap:wrap; gap:6px; margin:8px 0}
+.chip-prog{display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:5px 10px 5px 6px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--text); font:inherit; font-size:13px; font-weight:600; cursor:pointer}
+.btn-ver-todos{width:100%; margin-top:2px}
+.stats-graficos{padding:10px 12px}
+.grafico-subtitulo{font-family:var(--display); font-size:16px; letter-spacing:.05em; text-transform:uppercase; margin:8px 0 2px}
+.grafico-subtitulo:first-child{margin-top:0}
+.stats-graficos .grupo-vol{padding:4px 0}
+.stats-graficos .meta-barra{height:8px; margin-top:3px}
+.recorde-card{min-height:88px; padding:8px 9px}
+.btn-lista-exercicios{width:100%}
+
+/* v18 (compactação): Estatísticas iniciais em ~2 telas */
+#view-progresso .kpi{min-height:58px; padding:7px 6px}
+#view-progresso .grupo-titulo{margin:10px 2px 5px; font-size:18px}
+.resumo-semana{padding:8px 11px}
+.resumo-semana-numeros strong{font-size:19px}
+.resumo-destaque{margin-top:5px; font-size:13.5px}
+.resumo-decisoes{margin-top:6px}
+.chips-decisoes .selo{font-size:12.5px; padding:4px 9px}
+.pq-resumo{margin:4px 0 2px}
+.chips-prog{margin:5px 0 6px; gap:5px}
+.chip-prog{min-height:34px; font-size:12.5px; padding:3px 9px 3px 4px}
+.pq-item{padding:7px 10px; margin-bottom:5px}
+.pq-item .ex-nome{font-size:15px}
+.pq-item .ultima{margin-top:2px}
+.pq-deltas{font-size:13px}
+.pq-item .selo{font-size:12px; padding:3px 8px}
+.btn-ver-todos{min-height:40px; padding:7px 12px}
+.stats-graficos{padding:8px 11px}
+.grafico-subtitulo{font-size:14.5px; margin:6px 0 0}
+.grupos-vol-grade{display:grid; grid-template-columns:1fr 1fr; gap:2px 14px}
+.grupos-vol-grade .grupo-vol{padding:3px 0}
+.grupos-vol-grade .grupo-vol-topo{font-size:12.5px}
+.grupos-vol-grade .meta-barra{height:6px; margin-top:2px}
+.recorde-card{min-height:74px}
+#progresso-conteudo label{margin-top:2px; font-size:13.5px}
+#progresso-conteudo select{min-height:42px; padding:7px 10px; margin-top:4px}
+#progresso-conteudo .card{margin-bottom:6px}
+.btn-lista-exercicios{min-height:42px}
+
+.pq-deltas{font-size:12.5px}
+#evolucao-conteudo .ultima{font-size:13.5px; margin:6px 0 2px}
+#busca-carga{width:100%; min-height:44px; padding:8px 10px; font-size:15px; font-family:inherit; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:12px; margin-top:4px}
