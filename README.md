@@ -28,8 +28,20 @@ O app ganha ícone próprio, abre em tela cheia e funciona offline.
   se trocar de celular ou apagar o app, é ele que traz o histórico de volta.
 - Importar substitui os dados atuais do aparelho (o app pede confirmação).
 
+## Recursos
+
+- Registrar sessão já vem pré-preenchido com a última sessão do exercício.
+- Adicionar, editar, reordenar (↑/↓) e remover exercícios por dia
+  (remover apaga também as sessões daquele exercício).
+- Aba **Estatísticas**: treinos em 7/30 dias, volume por semana, sequência de
+  semanas, recordes pessoais, evolução de carga, exercícios prontos para
+  subir/reduzir e parados há 21+ dias.
+- **Peso corporal**: card "Peso de hoje" na tela inicial, histórico editável,
+  gráfico com média de 7 dias, variação em 7/30 dias e meta opcional.
+  Os pesos vão no backup exportado; backups antigos (sem pesos) importam normalmente.
+
 ## Atualizar o app
 
-Edite os arquivos, incremente `CACHE_VERSION` em `sw.js` (ex.: `treino-pwa-v4`)
+Edite os arquivos, incremente `CACHE_VERSION` em `sw.js` (ex.: `treino-pwa-v5`)
 e publique de novo. Na próxima abertura com internet, o celular baixa a versão nova;
 os dados salvos não são apagados.
