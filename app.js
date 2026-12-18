@@ -1022,6 +1022,94 @@ function graficoPeso(periodoDias) {
     "<p class=\"muted grafico-nota\">Linha fina: peso do dia · linha grossa: média móvel de 7 dias. No período: mínimo <strong>" +
     fmtKg(kgMin) + "</strong> · máximo <strong>" + fmtKg(kgMax) + "</strong>. Toque num ponto para ver os valores.</p>";
 }
+function semanasPeso() {
+  // Agrupa os registros por semana do calendário (segunda a domingo) e
+  // calcula a média da semana e a variação vs. a semana anterior com dados.
+  const porSemana = new Map();
+  for (const w of pesosOrdenados()) {
+    const ini = inicioSemana(parseData(w.date));
+    const chave = ini.getFullYear() + "-" + String(ini.getMonth() + 1).padStart(2, "0") + "-" + String(ini.getDate()).padStart(2, "0");
+    if (!porSemana.has(chave)) porSemana.set(chave, { ini, soma: 0, n: 0 });
+    const s = porSemana.get(chave);
+    s.soma += w.kg; s.n++;
+  }
+  const lista = Array.from(porSemana.values()).sort((a, b) => a.ini - b.ini)
+    .map((s) => ({ ini: s.ini, n: s.n, media: s.soma / s.n }));
+  lista.forEach((s, i) => { s.variacao = i > 0 ? s.media - lista[i - 1].media : null; });
+  return lista;
+}
+function rotuloSemanaPeso(ini) {
+  return String(ini.getDate()).padStart(2, "0") + "/" + String(ini.getMonth() + 1).padStart(2, "0");
+}
+function graficoMediasSemanaisPeso() {
+  const semanas = semanasPeso().slice(-12);
+  if (semanas.length < 2) return "<p class=\"vazio\">Registre o peso em semanas diferentes para ver as médias semanais.</p>";
+  const medias = semanas.map((s) => s.media);
+  let vMin = Math.min(...medias), vMax = Math.max(...medias);
+  if (state.weightGoalKg) { vMin = Math.min(vMin, state.weightGoalKg); vMax = Math.max(vMax, state.weightGoalKg); }
+  const folga = ((vMax - vMin) || 1) * 0.18;
+  vMin -= folga; vMax += folga;
+  const W = 340, H = 150, X0 = 38, X1 = W - 8, Y0 = 16, Y1 = H - 22;
+  const y = (v) => Y1 - ((v - vMin) / ((vMax - vMin) || 1)) * (Y1 - Y0);
+  const largura = (X1 - X0) / semanas.length;
+  const mostrarValor = semanas.length <= 8;
+  const barras = semanas.map((s, i) => {
+    const x = X0 + i * largura + largura * 0.17;
+    const atual = i === semanas.length - 1;
+    return "<rect x=\"" + x.toFixed(1) + "\" y=\"" + y(s.media).toFixed(1) + "\" width=\"" + (largura * 0.66).toFixed(1) +
+      "\" height=\"" + Math.max(2, Y1 - y(s.media)).toFixed(1) + "\" rx=\"3\" class=\"barra-vol" + (atual ? " barra-atual" : "") +
+      "\" data-semana=\"" + rotuloSemanaPeso(s.ini) + "\" data-media=\"" + s.media.toFixed(2) + "\"/>" +
+      ((mostrarValor || atual) ? "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"" + (y(s.media) - 4).toFixed(1) +
+        "\" text-anchor=\"middle\" class=\"grafico-valor\">" + fmtKgCurto(s.media) + "</text>" : "") +
+      "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"" + (H - 7) + "\" text-anchor=\"middle\" class=\"grafico-rotulo\">" +
+      rotuloSemanaPeso(s.ini) + "</text>";
+  }).join("");
+  const metaHtml = state.weightGoalKg
+    ? "<line x1=\"" + X0 + "\" y1=\"" + y(state.weightGoalKg).toFixed(1) + "\" x2=\"" + X1 + "\" y2=\"" + y(state.weightGoalKg).toFixed(1) + "\" class=\"linha-meta\"/>" +
+      "<text x=\"" + X1 + "\" y=\"" + (y(state.weightGoalKg) - 4).toFixed(1) + "\" text-anchor=\"end\" class=\"grafico-meta-rotulo grafico-meta-halo\">meta " + fmtKg(state.weightGoalKg) + "</text>"
+    : "";
+  const ultima = semanas[semanas.length - 1];
+  return "<svg class=\"grafico grafico-compacto\" viewBox=\"0 0 " + W + " " + H + "\" aria-label=\"Médias semanais do peso corporal\">" +
+    gradeEixos(W, H, X0, X1, Y0, Y1, vMin, vMax, (v) => fmtKgCurto(v)) + barras + metaHtml + "</svg>" +
+    "<p class=\"muted grafico-nota\">Média dos registros de cada semana (seg–dom). Última semana (" + rotuloSemanaPeso(ultima.ini) +
+    "): <strong>" + fmtKg(ultima.media) + "</strong> em " + ultima.n + (ultima.n === 1 ? " registro" : " registros") + ".</p>";
+}
+function graficoVariacaoSemanalPeso() {
+  const semanas = semanasPeso().filter((s) => s.variacao != null).slice(-12);
+  if (!semanas.length) return "<p class=\"vazio\">Registre o peso em semanas diferentes para ver a variação semanal.</p>";
+  const maxAbs = Math.max(...semanas.map((s) => Math.abs(s.variacao)), 0.2);
+  const W = 340, H = 150, X0 = 38, X1 = W - 8, Y0 = 16, Y1 = H - 26;
+  const yZero = (Y0 + Y1) / 2;
+  const escala = ((Y1 - Y0) / 2) / maxAbs;
+  const y = (v) => yZero - v * escala;
+  const largura = (X1 - X0) / semanas.length;
+  const mostrarValor = semanas.length <= 8;
+  let grade = "";
+  [maxAbs, 0, -maxAbs].forEach((v) => {
+    grade += "<line x1=\"" + X0 + "\" y1=\"" + y(v).toFixed(1) + "\" x2=\"" + X1 + "\" y2=\"" + y(v).toFixed(1) +
+      "\" class=\"" + (v === 0 ? "grafico-zero" : "grafico-grade") + "\"/>" +
+      "<text x=\"" + (X0 - 5) + "\" y=\"" + (y(v) + 3).toFixed(1) + "\" text-anchor=\"end\" class=\"grafico-eixo\">" +
+      (v === 0 ? "0" : fmtVariacao(v).replace(" kg", "")) + "</text>";
+  });
+  const barras = semanas.map((s, i) => {
+    const x = X0 + i * largura + largura * 0.17;
+    const yTopo = Math.min(yZero, y(s.variacao));
+    const h = Math.max(2, Math.abs(y(s.variacao) - yZero));
+    const yValor = s.variacao >= 0 ? y(s.variacao) - 4 : yZero + 12;
+    return "<rect x=\"" + x.toFixed(1) + "\" y=\"" + yTopo.toFixed(1) + "\" width=\"" + (largura * 0.66).toFixed(1) +
+      "\" height=\"" + h.toFixed(1) + "\" rx=\"3\" class=\"" + (s.variacao > 0 ? "barra-var-pos" : "barra-var-neg") +
+      "\" data-semana=\"" + rotuloSemanaPeso(s.ini) + "\" data-variacao=\"" + s.variacao.toFixed(2) + "\"/>" +
+      ((mostrarValor || i === semanas.length - 1) ? "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"" + yValor.toFixed(1) +
+        "\" text-anchor=\"middle\" class=\"grafico-valor\">" + fmtVariacao(s.variacao).replace(" kg", "") + "</text>" : "") +
+      "<text x=\"" + (x + largura * 0.33).toFixed(1) + "\" y=\"" + (H - 7) + "\" text-anchor=\"middle\" class=\"grafico-rotulo\">" +
+      rotuloSemanaPeso(s.ini) + "</text>";
+  }).join("");
+  const ultima = semanas[semanas.length - 1];
+  return "<svg class=\"grafico grafico-compacto\" viewBox=\"0 0 " + W + " " + H + "\" aria-label=\"Variação semanal do peso corporal\">" +
+    grade + barras + "</svg>" +
+    "<p class=\"muted grafico-nota\">Diferença da média da semana para a semana anterior com registros. Última (" + rotuloSemanaPeso(ultima.ini) +
+    "): <strong>" + fmtVariacao(ultima.variacao) + "</strong>.</p>";
+}
 function ligarTooltipGrafico(wrap, seletorTooltip) {
   const tip = wrap.querySelector(seletorTooltip);
   if (!tip) return;
@@ -1387,7 +1475,7 @@ function renderPeso() {
   const kgForm = editando ? editando.kg : (ultimo ? ultimo.kg : "");
   const dataForm = editando ? editando.date : hojeISO();
   const obsForm = editando && editando.note ? editando.note : "";
-  let html = "<div class=\"card\" id=\"peso-form-card\">" +
+  let html = "<div class=\"card peso-card\" id=\"peso-form-card\">" +
     "<h4 class=\"cartao-titulo\">" + (editando ? "Editar peso" : "Registrar peso") + "</h4>" +
     "<form id=\"form-peso-inline\" novalidate>" +
     "<div class=\"campo\"><span class=\"campo-rotulo\">Peso (kg)</span>" +
@@ -1396,18 +1484,20 @@ function renderPeso() {
     "<input id=\"pf-kg\" class=\"peso-kg-grande\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"82,4\" value=\"" + kgForm + "\" aria-label=\"Peso em kg\">" +
     "<button type=\"button\" class=\"step-btn\" data-peso-step=\"0.1\" aria-label=\"Aumentar 0,1kg\">+</button>" +
     "</div></div>" +
+    "<div class=\"peso-form-grade\">" +
     "<label>Data<input id=\"pf-data\" type=\"date\" value=\"" + dataForm + "\"></label>" +
-    "<label>Observação<textarea id=\"pf-obs\" rows=\"1\" placeholder=\"Opcional (ex.: em jejum)\">" + esc(obsForm) + "</textarea></label>" +
+    "<label>Observação<input id=\"pf-obs\" type=\"text\" placeholder=\"Opcional (ex.: em jejum)\" value=\"" + esc(obsForm) + "\" autocomplete=\"off\"></label>" +
+    "</div>" +
     "<p id=\"pf-msg\" class=\"msg\" role=\"status\"></p>" +
-    "<div class=\"acoes-linha\">" +
-    "<button type=\"submit\" class=\"btn btn-primario btn-grande\">" + (editando ? "Atualizar peso" : "Registrar peso") + "</button>" +
-    (editando ? "<button type=\"button\" class=\"btn btn-secundario\" id=\"pf-cancelar\">Cancelar edição</button>" : "") +
+    "<div class=\"acoes-linha peso-form-acoes\">" +
+    "<button type=\"submit\" class=\"btn btn-primario\">" + (editando ? "Atualizar peso" : "Registrar peso") + "</button>" +
+    (editando ? "<button type=\"button\" class=\"btn btn-secundario btn-mini\" id=\"pf-cancelar\">Cancelar edição</button>" : "") +
     "</div></form></div>";
 
   if (ultimo) {
     // 2) Indicadores: atual, média 7 dias (hoje), vs semana anterior, vs 30 dias.
     const deHoje = ultimo.date === hojeISO();
-    html += "<div class=\"stats-grid\">" +
+    html += "<div class=\"stats-grid peso-stats\">" +
       "<div class=\"card stat\"><strong>" + fmtKg(ultimo.kg) + "</strong><span>" +
       (deHoje ? "hoje" : "último · " + fmtData(ultimo.date)) + "</span></div>" +
       "<div class=\"card stat\"><strong>" + (m7 != null ? fmtKg(m7) : "—") + "</strong><span>média 7 dias</span></div>" +
@@ -1415,16 +1505,21 @@ function renderPeso() {
       "<div class=\"card stat\"><strong>" + (vs30 != null ? fmtVariacao(vs30) : "—") + "</strong><span>vs. 30 dias atrás</span></div>" +
       "</div>";
     // 3) Tendência.
-    html += "<h3 class=\"grupo-titulo\">Tendência</h3><div class=\"card\">" +
+    html += "<h3 class=\"grupo-titulo\">Tendência</h3><div class=\"card peso-card\">" +
       "<div class=\"cfg-segmentos periodo-peso\" role=\"group\" aria-label=\"Período do gráfico\">" +
       [[30, "30d"], [90, "90d"], [365, "1 ano"], [0, "Tudo"]].map(([p, rot]) =>
         "<button type=\"button\" class=\"cfg-seg" + (periodoPeso === p ? " ativa" : "") +
         "\" data-periodo-peso=\"" + p + "\">" + rot + "</button>").join("") + "</div>" +
       graficoPeso(periodoPeso) + "</div>";
+    // 3b) Médias e variação por semana do calendário.
+    html += "<h3 class=\"grupo-titulo\">Médias semanais</h3><div class=\"card peso-card\">" +
+      graficoMediasSemanaisPeso() + "</div>";
+    html += "<h3 class=\"grupo-titulo\">Variação semanal</h3><div class=\"card peso-card\">" +
+      graficoVariacaoSemanalPeso() + "</div>";
   }
 
   // 4) Meta, medida pela média de 7 dias.
-  html += "<h3 class=\"grupo-titulo\">Meta</h3><div class=\"card\">";
+  html += "<h3 class=\"grupo-titulo\">Meta</h3><div class=\"card peso-card\">";
   if (ultimo && state.weightGoalKg) {
     const referencia = m7 != null ? m7 : ultimo.kg;
     const primeiro = pesosOrdenados()[0].kg;
@@ -1440,11 +1535,12 @@ function renderPeso() {
       " (" + pct + "%) · pela média de 7 dias (" + fmtKg(referencia) + ")</p>" +
       "<div class=\"meta-barra\"><div style=\"width:" + pct + "%\"></div></div>";
   }
-  html += "<label>Meta de peso (kg, opcional)<span class=\"meta-linha\">" +
+  html += "<label>Meta de peso (kg, opcional)<span class=\"meta-linha meta-linha-peso\">" +
     "<input id=\"meta-peso\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"Ex.: 80\" value=\"" +
-    (state.weightGoalKg || "") + "\">" +
-    "<button type=\"button\" class=\"btn btn-mini\" id=\"btn-meta-peso\">Salvar meta</button></span></label>" +
-    (state.weightGoalKg ? "<div class=\"acoes-linha\"><button type=\"button\" class=\"btn btn-secundario btn-mini\" id=\"btn-limpar-meta\">Limpar meta</button></div>" : "") +
+    (state.weightGoalKg || "") + "\" aria-label=\"Meta de peso em kg\">" +
+    "<button type=\"button\" class=\"btn btn-primario btn-mini\" id=\"btn-meta-peso\">Salvar</button>" +
+    "<button type=\"button\" class=\"btn btn-secundario btn-mini\" id=\"btn-limpar-meta\"" +
+    (state.weightGoalKg ? "" : " disabled") + ">Limpar</button></span></label>" +
     "</div>";
 
   // 5) Histórico com variação, lápis e lixeira (31 + Mostrar todas).
@@ -1456,7 +1552,7 @@ function renderPeso() {
       deltaDe.set(Number(w.id), i > 0 ? w.kg - ordenados[i - 1].kg : null);
     });
     const visiveis = mostrarTodosPesos ? pesos : pesos.slice(0, 31);
-    html += "<h3 class=\"grupo-titulo\">Histórico de pesagens</h3><div class=\"card\">";
+    html += "<h3 class=\"grupo-titulo\">Histórico de pesagens</h3><div class=\"card peso-card peso-historico\">";
     for (const w of visiveis) {
       const delta = deltaDe.get(Number(w.id));
       html += "<div class=\"hist-item\"><div><strong>" + fmtKg(w.kg) + "</strong> <span class=\"muted\">" + fmtData(w.date) + "</span>" +
@@ -2406,6 +2502,55 @@ $("#pesos-texto").addEventListener("input", () => {
   pesosImportacao = analisarPesosTexto($("#pesos-texto").value);
   pintarPreviaPesos();
 });
+// ---------- Exportar pesos (CSV "data;peso;observacao") ----------
+function textoExportacaoPesos() {
+  const linhas = ["data;peso;observacao"];
+  for (const w of pesosOrdenados()) {
+    const kg = String(Math.round(w.kg * 10) / 10).replace(".", ",");
+    const obs = String(w.note || "").replace(/[;\r\n]+/g, " ").trim();
+    linhas.push(w.date + ";" + kg + ";" + obs);
+  }
+  return linhas.join("\n");
+}
+function baixarTextoArquivo(texto, nome, tipo) {
+  const url = URL.createObjectURL(new Blob([texto], { type: tipo }));
+  const a = document.createElement("a");
+  a.href = url; a.download = nome; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+$("#btn-pesos-exportar").addEventListener("click", async () => {
+  const msg = $("#pesos-export-msg");
+  if (!state.weights.length) { msg.textContent = "Nenhum peso registrado para exportar."; return; }
+  const texto = textoExportacaoPesos();
+  const nome = "pesos-" + hojeISO() + ".csv";
+  const arquivo = new File([texto], nome, { type: "text/csv" });
+  if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+    try { await navigator.share({ files: [arquivo], title: "Pesos do Treino" }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  baixarTextoArquivo(texto, nome, "text/csv;charset=utf-8");
+  msg.textContent = "Pesos exportados: " + state.weights.length + " registros (" + nome + ").";
+});
+$("#btn-pesos-copiar").addEventListener("click", async () => {
+  const msg = $("#pesos-export-msg");
+  if (!state.weights.length) { msg.textContent = "Nenhum peso registrado para copiar."; return; }
+  const texto = textoExportacaoPesos();
+  try {
+    await navigator.clipboard.writeText(texto);
+    msg.textContent = "Pesos copiados: " + state.weights.length + " registros em CSV.";
+    mostrarToast("Pesos copiados ✓");
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = texto; document.body.appendChild(ta); ta.select();
+    try {
+      document.execCommand("copy");
+      msg.textContent = "Pesos copiados: " + state.weights.length + " registros em CSV.";
+      mostrarToast("Pesos copiados ✓");
+    } catch (err) { msg.textContent = "Não consegui copiar neste aparelho."; }
+    ta.remove();
+  }
+});
+
 $("#input-pesos-arquivo").addEventListener("change", async (e) => {
   const arquivo = e.target.files[0];
   e.target.value = "";

@@ -616,3 +616,40 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
 .grafico-tooltip{white-space:normal; width:max-content; max-width:86%; text-align:center; line-height:1.35}
 #pf-msg:empty{min-height:0; margin:0}
 #form-peso-inline .acoes-linha{margin-top:10px}
+
+/* v16: Peso compacto, meta em uma linha, gráficos semanais */
+#view-peso .grupo-titulo{margin:12px 2px 6px; font-size:18px}
+.peso-card{padding:10px 12px; margin-bottom:6px}
+.peso-card .cartao-titulo{margin-bottom:2px}
+#form-peso-inline .campo{margin-top:4px}
+#form-peso-inline .campo-rotulo{font-size:13px; margin-bottom:3px}
+.peso-stepper .step-btn{min-height:52px}
+.peso-kg-grande{font-size:34px !important; min-height:52px !important; padding:4px 8px !important}
+.peso-form-grade{display:grid; grid-template-columns:1fr 1.3fr; gap:8px}
+#form-peso-inline label{font-size:13px; margin-top:8px}
+#form-peso-inline label input[type="date"],#form-peso-inline label input[type="text"]{width:100%; min-height:44px; padding:8px 10px; font-size:15px; font-family:inherit; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:12px; margin-top:4px}
+.peso-form-acoes{margin-top:8px !important}
+.peso-stats{grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:6px}
+.peso-stats .stat{min-height:58px; padding:8px 6px}
+.peso-stats .stat strong{font-size:clamp(14px,4.3vw,20px)}
+.peso-stats .stat span{font-size:10.5px; line-height:1.25}
+.periodo-peso{margin:2px 0 0}
+.meta-linha-peso{flex-wrap:nowrap; gap:6px}
+.meta-linha-peso input{flex:1 1 auto; min-width:0}
+.meta-linha-peso .btn{flex:0 0 auto; padding:6px 12px}
+.meta-linha-peso .btn[disabled]{opacity:.45}
+.peso-historico .hist-item{padding:4px 0; font-size:13.5px}
+.peso-historico .btn-lapis{width:32px; height:32px; min-height:32px}
+.peso-historico .hist-peso-acoes{gap:4px}
+.grafico-compacto{aspect-ratio:340/150}
+.grafico-zero{stroke:var(--muted); stroke-width:1}
+.barra-var-neg{fill:var(--accent); stroke:var(--accent-ink); stroke-width:.4}
+.barra-var-pos{fill:var(--coral); stroke:var(--coral); stroke-width:.4}
+.pesos-exportar-acoes{margin-top:12px}
+.grafico-meta-halo{paint-order:stroke; stroke:var(--surface); stroke-width:3px; stroke-linejoin:round}
+#pesos-texto{width:100%; min-height:96px; padding:10px 12px; font-size:15px; font-family:inherit; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:12px; margin-top:6px; resize:vertical}
+#pesos-msg:empty,#pesos-export-msg:empty{min-height:0; margin:0}
+@media (max-width:380px){
+  .peso-form-grade{grid-template-columns:1fr}
+  .peso-stats .stat span{font-size:10px}
+}
