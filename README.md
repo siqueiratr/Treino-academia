@@ -32,12 +32,19 @@ O app ganha ícone próprio, abre em tela cheia e funciona offline.
 
 - Registrar sessão já vem pré-preenchido com a última sessão do exercício.
 - Adicionar, editar, reordenar (↑/↓) e remover exercícios por dia
-  (remover apaga também as sessões daquele exercício).
-- Aba **Estatísticas**: treinos em 7/30 dias, volume por semana, sequência de
-  semanas, recordes pessoais, evolução de carga, exercícios prontos para
+  (remover apaga também as sessões daquele exercício naquele dia).
+- Exercícios com o mesmo nome em dias diferentes são o mesmo exercício:
+  histórico, última sessão, sugestão, recorde e parâmetros (faixa, séries,
+  descanso) são compartilhados entre os dias.
+- Aba **Estatísticas**: semanas do programa numeradas a partir do início
+  configurável (padrão: Semana 1 em 02/11/2026), volume e treinos por semana
+  do programa, totais gerais (sessões sem data contam no total, fora das
+  semanas), recordes pessoais, evolução de carga, exercícios prontos para
   subir/reduzir e parados há 21+ dias.
 - **Peso corporal**: card "Peso de hoje" na tela inicial, histórico editável,
-  gráfico com média de 7 dias, variação em 7/30 dias e meta opcional.
+  gráfico com média de 7 dias, variação em 7/30 dias, meta opcional e
+  importação de histórico em **Dados → Importar pesos** (colar texto ou
+  arquivo .csv/.txt, um registro por dia, com prévia antes de aplicar).
   Os pesos vão no backup exportado; backups antigos (sem pesos) importam normalmente.
 
 ## Atualizar o app
