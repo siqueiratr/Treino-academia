@@ -83,14 +83,23 @@ button{font-family:inherit}
 .banner:empty{display:none}
 
 /* Linha de ações do topo */
-.hero-acoes{display:flex; gap:6px; margin:0 0 12px; align-items:center; flex-wrap:wrap}
-.peso-atalho-inline{margin-left:auto; display:inline-flex}
+.hero-acoes{display:flex; gap:6px; margin:0 0 12px; align-items:center; flex-wrap:nowrap}
+.hero-acoes .btn-mini{padding:6px 10px; font-size:14px; white-space:nowrap; flex:0 0 auto}
+.peso-atalho-inline{display:inline-flex; flex:0 0 auto}
 .btn-peso-inline{
-  display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:6px 14px;
+  display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:6px 10px;
   border-radius:999px; border:1px solid var(--border); background:var(--surface);
-  color:var(--text); font-size:15px; font-weight:700; cursor:pointer;
+  color:var(--text); font-size:14px; font-weight:700; cursor:pointer; white-space:nowrap;
   -webkit-tap-highlight-color:transparent;
 }
+.btn-config-icone{
+  display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto;
+  width:40px; height:40px; min-height:40px; margin-left:auto; padding:0;
+  border-radius:50%; border:1px solid var(--border); background:var(--surface);
+  color:var(--muted); cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+.btn-config-icone svg{width:20px; height:20px}
+.btn-config-icone:active{transform:scale(.95)}
 .btn-peso-inline svg{width:19px; height:19px; color:var(--accent-ink); flex:0 0 auto}
 .btn-peso-inline strong{color:var(--accent-ink)}
 .btn-peso-inline:active{transform:scale(.98)}

@@ -451,13 +451,15 @@ function fmtKg(v) {
   return (Math.round(v * 10) / 10).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " kg";
 }
 function fmtVolume(v) {
-  return Math.round(v).toLocaleString("pt-BR") + " kg";
+  const n = Math.round(v);
+  return n.toLocaleString("pt-BR") + (n === 1 ? " série" : " séries");
 }
-// Volume de uma sessão: carga × reps (carga por lado conta ×2). Peso corporal não entra.
+// Volume de uma sessão: somatório de séries realizadas (cada item de reps é
+// 1 série). Só sessões realizadas contam: skipped e sessões sem reps ficam
+// fora. A carga não entra na conta.
 function volumeSessao(s) {
-  if (!s || s.loadKg == null || s.status === "skipped" || !s.reps || !s.reps.length) return 0;
-  const reps = s.reps.reduce((a, r) => a + (Number(r) || 0), 0);
-  return s.loadKg * reps * (s.perSide ? 2 : 1);
+  if (!s || s.status === "skipped" || !s.reps || !s.reps.length) return 0;
+  return s.reps.length;
 }
 function volumeEntre(inicio, fim) {
   return sessoesFeitas()
@@ -792,7 +794,7 @@ function renderExercicios() {
         const recs = recordesDoDia(exercicios);
         html += "<div class=\"card resumo-hoje\">" +
           "<span class=\"resumo-titulo\">" + ICONE_TROFEU + "<strong>Treino concluído!</strong></span>" +
-          "<span>" + feitos + "/" + exercicios.length + " exercícios · " + series + " séries · volume " + fmtVolume(vol) + "</span>" +
+          "<span>" + feitos + "/" + exercicios.length + " exercícios · volume: " + fmtVolume(vol) + "</span>" +
           (recs.length ? "<span>Recordes do dia: " + recs.map((r) => esc(r.nome) + " " + fmtKgCurto(r.kg) + "kg" + (r.perSide ? " c" : "")).join(" · ") + "</span>" : "") +
           "<button type=\"button\" class=\"btn btn-mini\" data-copiar-resumo>Copiar resumo</button></div>";
       }
@@ -945,9 +947,9 @@ function graficoVolumeSemanas() {
       .reduce((a, s) => a + volumeSessao(s), 0);
     itens.push({ rotulo: "S" + n, valor: vol, atual: n === atual });
   }
-  const fmtEixoVol = (v) => v >= 1000 ? fmtKgCurto(v / 1000) + " t" : fmtVolume(v);
-  return graficoBarrasGenerico(itens, fmtEixoVol, fmtVolume, "Volume por semana do programa") +
-    "<p class=\"muted grafico-nota\">Volume = carga × reps (por lado ×2), por semana do programa" +
+  const fmtEixoVol = (v) => String(Math.round(v));
+  return graficoBarrasGenerico(itens, fmtEixoVol, fmtEixoVol, "Volume em séries por semana do programa") +
+    "<p class=\"muted grafico-nota\">Volume = séries realizadas, por semana do programa" +
     (de > 1 ? " (últimas 16 semanas)" : "") + ". Sessões antigas sem data entram na semana do seu número S.</p>";
 }
 function graficoConstancia() {
@@ -1187,7 +1189,7 @@ function renderProgresso() {
   });
   const semanaAtual = semanaAtualPrograma();
   $("#stats-contexto").textContent = canonicos.length + " exercícios (" + state.exercises.length +
-    " na divisão) · " + realizadas.length + " sessões · volume = carga × repetições";
+    " na divisão) · " + realizadas.length + " sessões · volume = séries realizadas";
   $("#stats-sub").textContent = "Semana " + semanaAtual + " do programa · Semana 1 começou em " + fmtData(state.programStart);
 
   let html = "<div class=\"kpi-faixa\">" +
@@ -1197,7 +1199,7 @@ function renderProgresso() {
     "<div class=\"card kpi\"><strong>" + prontos.length + "</strong><span>prontos ↑</span></div>" +
     "</div>";
 
-  // Recordes: maior carga, maior volume numa sessão, mais repetições numa sessão.
+  // Recordes: maior carga, maior volume (mais séries) numa sessão, mais repetições numa sessão.
   const comCarga = realizadas.filter((s) => s.loadKg != null && s.reps && s.reps.length);
   const maiorCarga = comCarga.length ? comCarga.reduce((m, s) =>
     (s.loadKg > m.loadKg || (s.loadKg === m.loadKg && repsSessao(s) > repsSessao(m))) ? s : m) : null;
@@ -1307,7 +1309,7 @@ function renderProgresso() {
       "<div class=\"grupo-vol\"><div class=\"grupo-vol-topo\"><strong>" + esc(g) + "</strong><span>" + fmtVolume(v) + "</span></div>" +
       "<div class=\"meta-barra\"><div style=\"width:" + Math.round(v / maxVolGrupo * 100) + "%\"></div></div></div>").join("")
       : "<p class=\"vazio\">Nenhum volume registrado ainda.</p>") +
-    "<p class=\"muted grafico-nota\">Histórico todo, por grupo do exercício.</p></div></div></div>";
+    "<p class=\"muted grafico-nota\">Séries realizadas no histórico todo, por grupo do exercício.</p></div></div></div>";
 
   // Carga por exercício: lista completa com busca.
   html += "<h3 class=\"grupo-titulo\">Carga por exercício</h3><div class=\"card\">" +
