@@ -805,3 +805,20 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
   .pq-item .ex-nome{font-size:14px}
   .pq-delta-principal{font-size:12px}
 }
+
+/* v21: Home enxuta — peso sem formulário e "Sua semana" única */
+.home-topo-card{padding:9px 10px}
+.home-topo .home-treino-titulo{font-size:20px}
+.home-peso-valor{font-size:23px}
+.home-topo .home-spark{height:24px; margin:2px 0}
+.home-topo-btn{min-height:38px; padding:7px 10px}
+.sua-semana{display:flex; flex-direction:column; gap:7px}
+.sua-semana .semana-check{margin-bottom:0}
+.sua-semana .resumo-semana-numeros{margin:0}
+.sua-semana-progresso{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+.sua-semana-rotulo{font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+.sua-semana-chips{display:inline-flex; gap:5px; flex-wrap:wrap}
+.selo-clicavel{border:none; font:inherit; cursor:pointer}
+.sua-semana .resumo-destaque{margin:0; font-size:13.5px}
+.sua-semana-stats{align-self:flex-start; margin-top:1px}
+#view-home .grupo-titulo{margin:10px 2px 5px}

@@ -567,11 +567,10 @@ function renderHome() {
       (concluido ? "Ver treino" : resolvidos ? "Continuar" : "Abrir treino") + "</button></div>";
   }
 
-  // Peso rápido: registra o peso de hoje sem sair da Home.
+  // Peso sem formulário: só o valor, a média e o caminho para a aba Peso.
   const ultimoTopo = ultimoPeso();
   const m7Topo = media7Hoje();
   const pesoHojeTopo = state.weights.find((w) => w.date === hojeISO()) || null;
-  const kgTopo = pesoHojeTopo ? pesoHojeTopo.kg : (ultimoTopo ? ultimoTopo.kg : "");
   html += "<div class=\"card home-peso home-topo-card\">" +
     "<span class=\"home-rotulo\">Peso</span>";
   if (ultimoTopo) {
@@ -580,17 +579,9 @@ function renderHome() {
       (m7Topo != null ? " · média 7d " + fmtKg(m7Topo) : "") + "</span>" +
       sparklinePesoHome();
   } else {
-    html += "<span class=\"ex-meta\">Nenhum peso ainda. Registre o de hoje:</span>";
+    html += "<span class=\"ex-meta\">Nenhum peso ainda.</span>";
   }
-  html += "<form id=\"form-peso-home\" novalidate>" +
-    "<div class=\"stepper home-peso-stepper\">" +
-    "<button type=\"button\" class=\"step-btn\" data-home-peso-step=\"-0.1\" aria-label=\"Diminuir 0,1kg\">−</button>" +
-    "<input id=\"home-peso-kg\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"82,4\" value=\"" + kgTopo + "\" aria-label=\"Peso de hoje em kg\">" +
-    "<button type=\"button\" class=\"step-btn\" data-home-peso-step=\"0.1\" aria-label=\"Aumentar 0,1kg\">+</button>" +
-    "</div>" +
-    "<button type=\"submit\" class=\"btn btn-primario home-topo-btn\">" + (pesoHojeTopo ? "Atualizar peso" : "Registrar peso") + "</button>" +
-    "<p id=\"home-peso-msg\" class=\"msg\" role=\"status\"></p></form>" +
-    "<button type=\"button\" class=\"btn btn-secundario btn-mini home-peso-detalhes\" id=\"home-ver-peso\">Detalhes</button></div>";
+  html += "<button type=\"button\" class=\"btn btn-primario home-topo-btn\" id=\"home-ver-peso\">Registrar peso</button></div>";
   html += "</div>";
 
   // Resumo da semana (completo, vindo das Estatísticas): séries, treinos
@@ -606,12 +597,6 @@ function renderHome() {
   const destaqueHome = itensProgressoQuantitativo(canonicosHome)
     .filter((i) => i.classe === "progredindo")
     .sort((a, b) => b.dRMpct - a.dRMpct)[0] || null;
-  const mapaHome = mapaCanonico();
-  const contDecSemana = { up: 0, keep: 0, down: 0, F: 0 };
-  for (const s of sessoesRealizadas().filter((x) => semanaSessao(x) === semanaAtual)) {
-    const d = decisaoEfetiva(s, mapaHome);
-    if (d && contDecSemana[d] != null) contDecSemana[d]++;
-  }
   // Check dos dias da semana atual: ✓ dia com sessão realizada, ✗ dia de
   // treino já passado sem registro, neutro hoje/futuro e descanso.
   const faixaSemana = faixaSemanaPrograma(semanaAtual);
@@ -635,45 +620,43 @@ function renderHome() {
       "<span class=\"semana-dia-nome\">" + esc(d.curto.toUpperCase()) + "</span>" +
       "<span class=\"semana-dia-simbolo\" aria-hidden=\"true\">" + simbolo + "</span></span>";
   }).join("");
-  html += "<h3 class=\"grupo-titulo\">Resumo da semana</h3><div class=\"card resumo-semana\">" +
+  // "Sua semana": um cartão só, fundindo o resumo da semana com o progresso
+  // resumido — check de dias, números e uma linha de progresso.
+  const prontos = canonicosHome.filter((ex) => confirmacaoAtual(ex) === 2);
+  const topo1 = canonicosHome.filter((ex) => confirmacaoAtual(ex) === 1);
+  // Variação geral do 1RM médio desde a Semana 1, só com semanas fechadas
+  // (a semana atual parcial entra quando fechar, para não distorcer).
+  const pontosFechados = progressoGeralSemanas(canonicosHome).filter((p) => p.semana < semanaAtual);
+  let variacaoGeral = null;
+  if (pontosFechados.length >= 2 && pontosFechados[0].media > 0) {
+    const ini = pontosFechados[0], fim = pontosFechados[pontosFechados.length - 1];
+    variacaoGeral = (fim.media - ini.media) / ini.media * 100;
+  }
+  const chipsProntos = prontos.map((ex) =>
+    "<button type=\"button\" class=\"selo up selo-clicavel\" data-ir-ex=\"" + ex.id +
+    "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">↑ " + esc(ex.name) + "</button>").join("");
+  html += "<h3 class=\"grupo-titulo\">Sua semana</h3><div class=\"card resumo-semana sua-semana\">" +
     "<div class=\"semana-check\" aria-label=\"Dias da semana: treinos feitos e faltas\">" + checkDias + "</div>" +
     "<div class=\"resumo-semana-numeros\">" +
     "<span><strong>" + seriesSemana + "</strong> séries na S" + semanaAtual + "</span>" +
     "<span><strong>" + treinosSemana + "/" + treinosPrevistos + "</strong> treinos</span>" +
     "<span><strong>" + seqSemanas + "</strong> " + (seqSemanas === 1 ? "semana seguida" : "semanas seguidas") + "</span></div>" +
+    "<div class=\"sua-semana-progresso\">" +
+    (prontos.length
+      ? "<span class=\"sua-semana-rotulo\">Prontos ↑</span><span class=\"sua-semana-chips\">" + chipsProntos + "</span>"
+      : "<span class=\"sua-semana-rotulo\">Prontos ↑</span><span class=\"ex-meta\">ninguém ainda</span>") +
+    (topo1.length ? "<span class=\"selo keep\">1/2 · " + topo1.length + "</span>" : "") +
+    "</div>" +
     (destaqueHome
       ? "<p class=\"resumo-destaque\">Destaque: <button type=\"button\" class=\"link-ex\" data-ir-ex=\"" + destaqueHome.ex.id +
-        "\">" + esc(destaqueHome.ex.name) + "</button> · carga " + fmtDeltaNum(destaqueHome.dCarga, 1) + "kg · reps " +
-        fmtDeltaNum(destaqueHome.dReps, 1) + "/sessão · 1RM " + fmtDeltaNum(destaqueHome.dRMpct, 1) + "%</p>"
-      : "<p class=\"resumo-destaque\">Destaque: nenhum exercício progredindo agora — busque o topo da faixa para virar o jogo.</p>") +
-    "<div class=\"chips-decisoes resumo-decisoes\" aria-label=\"Decisões das sessões da semana\">" +
-    "<span class=\"selo up\">↑ subir · " + contDecSemana.up + "</span>" +
-    "<span class=\"selo keep\">= manter · " + contDecSemana.keep + "</span>" +
-    "<span class=\"selo down\">↓ reduzir · " + contDecSemana.down + "</span>" +
-    "<span class=\"selo F\">F falha · " + contDecSemana.F + "</span></div>" +
-    "<p class=\"muted grafico-nota\">Decisões desta semana (regra 2/2).</p></div>";
-
-  // Prontos para subir (2/2) e topo 1/2.
-  const canonicos = exerciciosCanonicos();
-  const prontos = canonicos.filter((ex) => confirmacaoAtual(ex) === 2);
-  const topo1 = canonicos.filter((ex) => confirmacaoAtual(ex) === 1);
-  html += "<h3 class=\"grupo-titulo\">Progressão</h3><div class=\"card home-prog\">";
-  if (!prontos.length && !topo1.length) {
-    html += "<p class=\"vazio\">Ninguém no topo da faixa agora. Continue buscando o topo em todas as séries.</p>";
-  } else {
-    const linha = (ex, conf) => {
-      const f = ultimaRealizada(ex.id);
-      return "<button type=\"button\" class=\"home-prog-item\" data-ir-ex=\"" + ex.id +
-        "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">" +
-        "<span class=\"home-prog-nome\">" + esc(ex.name) + "</span>" +
-        "<span class=\"selo " + (conf === 2 ? "up" : "keep") + "\">" + (conf === 2 ? "↑ 2/2" : "= 1/2") + "</span>" +
-        "<span class=\"home-prog-detalhe\">" + (f ? rotuloSessao(f) + ": " + esc(fmtSessao(f)) : "") +
-        (conf === 2 ? " · pronto para subir" : " · confirme o topo para subir") + "</span></button>";
-    };
-    if (prontos.length) html += "<p class=\"home-prog-titulo\">Prontos para subir ↑</p>" + prontos.map((ex) => linha(ex, 2)).join("");
-    if (topo1.length) html += "<p class=\"home-prog-titulo\">Topo 1/2 — confirmar</p>" + topo1.map((ex) => linha(ex, 1)).join("");
-  }
-  html += "</div>";
+        "\">" + esc(destaqueHome.ex.name) + "</button> · 1RM " + fmtDeltaNum(destaqueHome.dRMpct, 1) + "%</p>"
+      : "") +
+    (variacaoGeral != null
+      ? "<p class=\"resumo-destaque\">Força geral desde a Semana 1: <strong class=\"prog-variacao\" data-variacao-geral=\"" +
+        variacaoGeral.toFixed(1) + "\">" + fmtDeltaNum(variacaoGeral, 1) + "%</strong> no 1RM médio</p>"
+      : "") +
+    "<button type=\"button\" class=\"btn btn-secundario btn-mini sua-semana-stats\" id=\"home-ver-stats\">Ver estatísticas</button>" +
+    "</div>";
 
   el.innerHTML = html;
   el.querySelectorAll("[data-ir-ex]").forEach((b) =>
@@ -686,32 +669,8 @@ function renderHome() {
   });
   const btnVerPeso = el.querySelector("#home-ver-peso");
   if (btnVerPeso) btnVerPeso.addEventListener("click", () => irParaPeso(null));
-  const campoPesoHome = el.querySelector("#home-peso-kg");
-  el.querySelectorAll("[data-home-peso-step]").forEach((b) =>
-    b.addEventListener("click", () => {
-      if (!campoPesoHome) return;
-      const atual = Number(String(campoPesoHome.value).replace(",", ".")) || (ultimoPeso() ? ultimoPeso().kg : 0);
-      campoPesoHome.value = Math.max(0, Math.round((atual + Number(b.dataset.homePesoStep)) * 10) / 10);
-    }));
-  const formPesoHome = el.querySelector("#form-peso-home");
-  if (formPesoHome) formPesoHome.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const msg = el.querySelector("#home-peso-msg");
-    const kg = Number(String(campoPesoHome.value).replace(",", "."));
-    if (!(kg >= 20 && kg <= 400)) { if (msg) msg.textContent = "Peso válido: 20 a 400 kg."; return; }
-    const kgOk = Math.round(kg * 10) / 10;
-    const hoje = hojeISO();
-    const mesmoDia = state.weights.find((w) => w.date === hoje);
-    if (mesmoDia) {
-      mesmoDia.kg = kgOk; // mantém a observação já registrada
-    } else {
-      const novoId = state.weights.length ? Math.max(...state.weights.map((x) => Number(x.id) || 0)) + 1 : 1;
-      state.weights.push({ id: novoId, date: hoje, kg: kgOk, note: null });
-    }
-    if (!saveState()) { if (msg) msg.textContent = "Não consegui salvar neste aparelho."; return; }
-    render();
-    mostrarToast("Peso salvo ✓");
-  });
+  const btnVerStats = el.querySelector("#home-ver-stats");
+  if (btnVerStats) btnVerStats.addEventListener("click", () => trocarView("progresso"));
 }
 
 // ---------- Renderização ----------
