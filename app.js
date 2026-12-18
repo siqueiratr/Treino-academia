@@ -495,10 +495,143 @@ function fmtVariacao(v) {
   return sinal + (Math.round(v * 10) / 10).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " kg";
 }
 
+
+// ---------- Home (resumo do dia) ----------
+function sequenciaSemanasTreinando() {
+  const comTreino = new Set(sessoesRealizadas().map((s) => semanaSessao(s)));
+  let w = semanaAtualPrograma();
+  if (!comTreino.has(w)) w--;
+  let n = 0;
+  while (w >= 1 && comTreino.has(w)) { n++; w--; }
+  return n;
+}
+function sparklinePesoHome() {
+  const lista = pesosOrdenados().slice(-14);
+  if (lista.length < 2) return "";
+  const valores = lista.map((w) => w.kg);
+  const min = Math.min(...valores), max = Math.max(...valores);
+  const faixa = max - min || 1;
+  const W = 320, X0 = 6, X1 = W - 6, Y0 = 5, Y1 = 30;
+  const pts = lista.map((w, i) => [
+    X0 + (i / (lista.length - 1)) * (X1 - X0),
+    Y1 - ((w.kg - min) / faixa) * (Y1 - Y0)
+  ]);
+  const coords = pts.map((pt) => pt[0].toFixed(1) + "," + pt[1].toFixed(1)).join(" ");
+  const ultimo = pts[pts.length - 1];
+  return "<svg class=\"spark spark-mini home-spark\" viewBox=\"0 0 " + W + " 36\" aria-label=\"Mini-gráfico dos últimos pesos\">" +
+    "<polyline points=\"" + coords + "\" fill=\"none\" stroke-width=\"2\"/>" +
+    "<circle cx=\"" + ultimo[0].toFixed(1) + "\" cy=\"" + ultimo[1].toFixed(1) + "\" r=\"3\"/></svg>";
+}
+function renderHome() {
+  const el = $("#home-conteudo");
+  if (!el) return;
+  const hojeKey = diaHojeKey();
+  const hojeInfo = diaInfo(hojeKey);
+  const dataTxt = parseData(hojeISO()).toLocaleDateString("pt-BR",
+    { weekday: "long", day: "numeric", month: "long" });
+  $("#home-contexto").textContent = "Hoje · " + dataTxt;
+  const semanaAtual = semanaAtualPrograma();
+  const seqSemanas = sequenciaSemanasTreinando();
+  $("#home-sub").textContent = "Semana " + semanaAtual + " do programa" +
+    (seqSemanas ? " · sequência de " + seqSemanas + (seqSemanas === 1 ? " semana" : " semanas") + " treinando" : "");
+
+  const descansoHoje = ehDescanso(hojeKey);
+  const alvoKey = descansoHoje ? proximoTreinoKey() : hojeKey;
+  const alvoInfo = diaInfo(alvoKey);
+  const exsAlvo = exerciciosDoDia(alvoKey);
+  let html = "";
+
+  // Cartão do treino de hoje (ou próximo treino, em dia de descanso).
+  if (descansoHoje) {
+    html += "<div class=\"card home-treino\">" +
+      "<span class=\"home-rotulo\">Hoje é descanso</span>" +
+      "<strong class=\"home-treino-titulo\">Próximo: " + esc(alvoInfo.nome) + " · " + esc(alvoInfo.treino) + "</strong>" +
+      "<span class=\"ex-meta\">" + exsAlvo.length + (exsAlvo.length === 1 ? " exercício" : " exercícios") + "</span>" +
+      "<button type=\"button\" class=\"btn btn-primario\" id=\"home-abrir-treino\" data-home-dia=\"" + alvoKey + "\">Abrir próximo treino</button></div>";
+  } else {
+    const deHoje = sessoesDeHojeDoDia(exsAlvo);
+    const resolvidos = new Set(deHoje.map((s) => Number(s.exerciseId))).size;
+    const pct = exsAlvo.length ? Math.round(resolvidos / exsAlvo.length * 100) : 0;
+    const concluido = exsAlvo.length > 0 && resolvidos >= exsAlvo.length;
+    html += "<div class=\"card home-treino\">" +
+      "<span class=\"home-rotulo\">Treino de hoje</span>" +
+      "<strong class=\"home-treino-titulo\">" + esc(hojeInfo.nome) + " · " + esc(hojeInfo.treino) + "</strong>" +
+      "<span class=\"ex-meta\">" + exsAlvo.length + (exsAlvo.length === 1 ? " exercício" : " exercícios") +
+      " · " + resolvidos + "/" + exsAlvo.length + " feitos" + (concluido ? " · concluído ✓" : "") + "</span>" +
+      "<div class=\"progresso-barra home-barra\"><div style=\"width:" + pct + "%\"></div></div>" +
+      "<button type=\"button\" class=\"btn btn-primario\" id=\"home-abrir-treino\" data-home-dia=\"" + hojeKey + "\">" +
+      (concluido ? "Ver treino de hoje" : resolvidos ? "Continuar treino" : "Abrir treino de hoje") + "</button></div>";
+  }
+
+  // Progresso da semana.
+  const sessoesSemana = sessoesDaSemanaPrograma(semanaAtual);
+  const seriesSemana = sessoesSemana.reduce((acc, s) => acc + volumeSessao(s), 0);
+  const treinosSemana = new Set(sessoesSemana.map((s) => {
+    const d = dataEfetivaSessao(s);
+    return d ? d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() : "";
+  })).size;
+  html += "<h3 class=\"grupo-titulo\">Sua semana</h3>" +
+    "<div class=\"stats-grid home-stats\">" +
+    "<div class=\"card stat\"><strong>" + seriesSemana + "</strong><span>séries na S" + semanaAtual + "</span></div>" +
+    "<div class=\"card stat\"><strong>" + treinosSemana + "</strong><span>treinos feitos</span></div>" +
+    "<div class=\"card stat\"><strong>" + seqSemanas + "</strong><span>semanas seguidas</span></div>" +
+    "</div>";
+
+  // Prontos para subir (2/2) e topo 1/2.
+  const canonicos = exerciciosCanonicos();
+  const prontos = canonicos.filter((ex) => confirmacaoAtual(ex) === 2);
+  const topo1 = canonicos.filter((ex) => confirmacaoAtual(ex) === 1);
+  html += "<h3 class=\"grupo-titulo\">Progressão</h3><div class=\"card home-prog\">";
+  if (!prontos.length && !topo1.length) {
+    html += "<p class=\"vazio\">Ninguém no topo da faixa agora. Continue buscando o topo em todas as séries.</p>";
+  } else {
+    const linha = (ex, conf) => {
+      const f = ultimaRealizada(ex.id);
+      return "<button type=\"button\" class=\"home-prog-item\" data-ir-ex=\"" + ex.id +
+        "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">" +
+        "<span class=\"home-prog-nome\">" + esc(ex.name) + "</span>" +
+        "<span class=\"selo " + (conf === 2 ? "up" : "keep") + "\">" + (conf === 2 ? "↑ 2/2" : "= 1/2") + "</span>" +
+        "<span class=\"home-prog-detalhe\">" + (f ? rotuloSessao(f) + ": " + esc(fmtSessao(f)) : "") +
+        (conf === 2 ? " · pronto para subir" : " · confirme o topo para subir") + "</span></button>";
+    };
+    if (prontos.length) html += "<p class=\"home-prog-titulo\">Prontos para subir ↑</p>" + prontos.map((ex) => linha(ex, 2)).join("");
+    if (topo1.length) html += "<p class=\"home-prog-titulo\">Topo 1/2 — confirmar</p>" + topo1.map((ex) => linha(ex, 1)).join("");
+  }
+  html += "</div>";
+
+  // Peso de hoje + média 7 dias.
+  const ultimo = ultimoPeso();
+  const m7 = media7Hoje();
+  html += "<h3 class=\"grupo-titulo\">Peso</h3><div class=\"card home-peso\">";
+  if (!ultimo) {
+    html += "<p class=\"vazio\">Nenhum peso registrado ainda. Pese-se e registre para acompanhar a média de 7 dias.</p>";
+  } else {
+    const deHojePeso = ultimo.date === hojeISO();
+    html += "<div class=\"home-peso-topo\"><strong class=\"home-peso-valor\">" + fmtKg(ultimo.kg) + "</strong>" +
+      "<span class=\"ex-meta\">" + (deHojePeso ? "hoje" : "último · " + fmtData(ultimo.date)) +
+      (m7 != null ? " · média 7 dias " + fmtKg(m7) : "") + "</span></div>" +
+      sparklinePesoHome();
+  }
+  html += "<button type=\"button\" class=\"btn btn-primario\" id=\"home-registrar-peso\">Registrar peso</button></div>";
+
+  el.innerHTML = html;
+  el.querySelectorAll("[data-ir-ex]").forEach((b) =>
+    b.addEventListener("click", () => irParaExercicio(Number(b.dataset.irEx))));
+  const btnTreino = el.querySelector("#home-abrir-treino");
+  if (btnTreino) btnTreino.addEventListener("click", () => {
+    diaSelecionado = btnTreino.dataset.homeDia;
+    render();
+    trocarView("treino");
+  });
+  const btnPeso = el.querySelector("#home-registrar-peso");
+  if (btnPeso) btnPeso.addEventListener("click", () => irParaPeso(null));
+}
+
 // ---------- Renderização ----------
 const $ = (sel) => document.querySelector(sel);
 
 function render() {
+  renderHome();
   renderHero();
   renderBanner();
   renderPesoHoje();
@@ -1264,6 +1397,65 @@ function renderCargaLista() {
   el.querySelectorAll("[data-ir-ex]").forEach((b) =>
     b.addEventListener("click", () => irParaExercicio(Number(b.dataset.irEx))));
 }
+
+// ---------- Progresso quantitativo (carga e repetições) ----------
+// O volume (séries) tende a ficar igual; progredir é subir a carga ou as
+// repetições. Compara as últimas 3 sessões realizadas com as 3 anteriores.
+function fmtDeltaNum(v, casas) {
+  const r = Math.round(v * Math.pow(10, casas)) / Math.pow(10, casas);
+  const sinal = r > 0 ? "+" : "";
+  return sinal + r.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+}
+function progressoQuantitativo(ex) {
+  const lista = sessoesDo(ex.id)
+    .filter((s) => s.status !== "skipped" && s.reps && s.reps.length && s.loadKg != null);
+  if (lista.length < 4) return null;
+  const recentes = lista.slice(-3);
+  const anteriores = lista.slice(-6, -3);
+  const media = (arr, f) => arr.reduce((acc, s) => acc + f(s), 0) / arr.length;
+  const dCarga = media(recentes, (s) => Number(s.loadKg)) - media(anteriores, (s) => Number(s.loadKg));
+  const dReps = media(recentes, (s) => repsSessao(s)) - media(anteriores, (s) => repsSessao(s));
+  const rmRec = media(recentes, (s) => umRM(s) || 0);
+  const rmAnt = media(anteriores, (s) => umRM(s) || 0);
+  const dRMpct = rmAnt > 0 ? (rmRec - rmAnt) / rmAnt * 100 : 0;
+  let classe;
+  if (dRMpct <= -1.5 || dCarga < 0 || (dCarga <= 0 && dReps <= -2)) classe = "atencao";
+  else if (dRMpct >= 1.5 || (dCarga > 0 && dReps >= -1) || (dCarga >= 0 && dReps >= 2)) classe = "progredindo";
+  else classe = "estavel";
+  return { ex, dCarga, dReps, dRMpct, classe, nRec: recentes.length, nAnt: anteriores.length,
+    perSide: !!recentes[recentes.length - 1].perSide };
+}
+const PQ_ROTULO = { progredindo: "Progredindo", estavel: "Estável", atencao: "Atenção" };
+function secaoProgressoQuantitativo(canonicos) {
+  const itens = canonicos.map((ex) => progressoQuantitativo(ex)).filter(Boolean);
+  const ordemClasse = { progredindo: 0, estavel: 1, atencao: 2 };
+  itens.sort((a, b) => (ordemClasse[a.classe] - ordemClasse[b.classe]) || (b.dRMpct - a.dRMpct));
+  const nP = itens.filter((i) => i.classe === "progredindo").length;
+  const nE = itens.filter((i) => i.classe === "estavel").length;
+  const nA = itens.filter((i) => i.classe === "atencao").length;
+  let html = "<h3 class=\"grupo-titulo\">Progresso quantitativo</h3>" +
+    "<p class=\"muted grafico-nota\">O volume (séries) tende a ficar igual — progredir é subir a carga ou as repetições. " +
+    "Compara as últimas 3 sessões com as 3 anteriores: carga média, reps por sessão e 1RM estimado (Epley).</p>" +
+    "<div class=\"chips-decisoes pq-resumo\" aria-label=\"Resumo do progresso quantitativo\">" +
+    "<span class=\"selo pq-prog\">Progredindo · " + nP + "</span>" +
+    "<span class=\"selo pq-est\">Estáveis · " + nE + "</span>" +
+    "<span class=\"selo pq-aten\">Atenção · " + nA + "</span></div>";
+  if (!itens.length) {
+    return html + "<div class=\"card\"><p class=\"vazio\">Registre 4+ sessões com carga num exercício para ver o progresso quantitativo.</p></div>";
+  }
+  html += itens.map((i) =>
+    "<button type=\"button\" class=\"card stats-item pq-item\" data-ir-ex=\"" + i.ex.id +
+    "\" data-pq-classe=\"" + i.classe + "\" aria-label=\"Ver " + esc(i.ex.name) + " na aba Treino\">" +
+    "<span class=\"stats-item-topo\"><span class=\"ex-nome\">" + esc(i.ex.name) + "</span>" +
+    "<span class=\"selo pq-" + (i.classe === "progredindo" ? "prog" : i.classe === "estavel" ? "est" : "aten") + "\">" +
+    PQ_ROTULO[i.classe] + "</span></span>" +
+    "<span class=\"ex-meta\">" + diasVinculadosTxt(i.ex) + " · " + esc(i.ex.groupName) + "</span>" +
+    "<span class=\"ultima pq-deltas\">carga <strong>" + fmtDeltaNum(i.dCarga, 1) + "kg" + (i.perSide ? " c" : "") +
+    "</strong> · reps <strong>" + fmtDeltaNum(i.dReps, 1) + "/sessão</strong> · 1RM <strong>" +
+    fmtDeltaNum(i.dRMpct, 1) + "%</strong></span></button>").join("");
+  return html;
+}
+
 function renderProgresso() {
   const wrap = $("#progresso-conteudo");
   const realizadas = sessoesRealizadas();
@@ -1354,6 +1546,8 @@ function renderProgresso() {
       "<span class=\"ultima\">Mesma carga nas últimas 3 sessões · última " + rotuloSessao(ultima) +
       ": <strong>" + esc(fmtSessao(ultima)) + "</strong></span></button>").join("");
   }
+
+  html += secaoProgressoQuantitativo(canonicos);
 
   // Evolução: seletor de exercício + gráfico carga × 1RM.
   const comPontos = canonicos.filter((ex) =>
@@ -1484,7 +1678,7 @@ function renderPeso() {
     "<input id=\"pf-kg\" class=\"peso-kg-grande\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"82,4\" value=\"" + kgForm + "\" aria-label=\"Peso em kg\">" +
     "<button type=\"button\" class=\"step-btn\" data-peso-step=\"0.1\" aria-label=\"Aumentar 0,1kg\">+</button>" +
     "</div></div>" +
-    "<div class=\"peso-form-grade\">" +
+    "<div class=\"peso-form-linhas\">" +
     "<label>Data<input id=\"pf-data\" type=\"date\" value=\"" + dataForm + "\"></label>" +
     "<label>Observação<input id=\"pf-obs\" type=\"text\" placeholder=\"Opcional (ex.: em jejum)\" value=\"" + esc(obsForm) + "\" autocomplete=\"off\"></label>" +
     "</div>" +
