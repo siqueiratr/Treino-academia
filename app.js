@@ -541,27 +541,57 @@ function renderHome() {
   const exsAlvo = exerciciosDoDia(alvoKey);
   let html = "";
 
-  // Cartão do treino de hoje (ou próximo treino, em dia de descanso).
+  // Topo em duas colunas: treino de hoje (esquerda) e peso rápido (direita).
+  html += "<div class=\"home-topo\">";
   if (descansoHoje) {
-    html += "<div class=\"card home-treino\">" +
+    html += "<div class=\"card home-treino home-topo-card\">" +
       "<span class=\"home-rotulo\">Hoje é descanso</span>" +
-      "<strong class=\"home-treino-titulo\">Próximo: " + esc(alvoInfo.nome) + " · " + esc(alvoInfo.treino) + "</strong>" +
+      "<strong class=\"home-treino-titulo\">" + esc(alvoInfo.nome) + "</strong>" +
+      "<span class=\"home-treino-foco\">" + esc(alvoInfo.treino) + "</span>" +
       "<span class=\"ex-meta\">" + exsAlvo.length + (exsAlvo.length === 1 ? " exercício" : " exercícios") + "</span>" +
-      "<button type=\"button\" class=\"btn btn-primario\" id=\"home-abrir-treino\" data-home-dia=\"" + alvoKey + "\">Abrir próximo treino</button></div>";
+      "<button type=\"button\" class=\"btn btn-primario home-topo-btn\" id=\"home-abrir-treino\" data-home-dia=\"" + alvoKey + "\">Abrir próximo</button></div>";
   } else {
     const deHoje = sessoesDeHojeDoDia(exsAlvo);
     const resolvidos = new Set(deHoje.map((s) => Number(s.exerciseId))).size;
     const pct = exsAlvo.length ? Math.round(resolvidos / exsAlvo.length * 100) : 0;
     const concluido = exsAlvo.length > 0 && resolvidos >= exsAlvo.length;
-    html += "<div class=\"card home-treino\">" +
+    const proximoHoje = exerciciosPendentesHoje(exsAlvo)[0] || null;
+    html += "<div class=\"card home-treino home-topo-card\">" +
       "<span class=\"home-rotulo\">Treino de hoje</span>" +
-      "<strong class=\"home-treino-titulo\">" + esc(hojeInfo.nome) + " · " + esc(hojeInfo.treino) + "</strong>" +
-      "<span class=\"ex-meta\">" + exsAlvo.length + (exsAlvo.length === 1 ? " exercício" : " exercícios") +
-      " · " + resolvidos + "/" + exsAlvo.length + " feitos" + (concluido ? " · concluído ✓" : "") + "</span>" +
+      "<strong class=\"home-treino-titulo\">" + esc(hojeInfo.nome) + "</strong>" +
+      "<span class=\"home-treino-foco\">" + esc(hojeInfo.treino) + "</span>" +
+      "<span class=\"ex-meta home-feitos\">" + resolvidos + "/" + exsAlvo.length + " feitos" + (concluido ? " · concluído ✓" : "") + "</span>" +
+      (proximoHoje ? "<span class=\"ex-meta home-proximo\">Próximo: " + esc(proximoHoje.name) + "</span>" : "") +
       "<div class=\"progresso-barra home-barra\"><div style=\"width:" + pct + "%\"></div></div>" +
-      "<button type=\"button\" class=\"btn btn-primario\" id=\"home-abrir-treino\" data-home-dia=\"" + hojeKey + "\">" +
-      (concluido ? "Ver treino de hoje" : resolvidos ? "Continuar treino" : "Abrir treino de hoje") + "</button></div>";
+      "<button type=\"button\" class=\"btn btn-primario home-topo-btn\" id=\"home-abrir-treino\" data-home-dia=\"" + hojeKey + "\">" +
+      (concluido ? "Ver treino" : resolvidos ? "Continuar" : "Abrir treino") + "</button></div>";
   }
+
+  // Peso rápido: registra o peso de hoje sem sair da Home.
+  const ultimoTopo = ultimoPeso();
+  const m7Topo = media7Hoje();
+  const pesoHojeTopo = state.weights.find((w) => w.date === hojeISO()) || null;
+  const kgTopo = pesoHojeTopo ? pesoHojeTopo.kg : (ultimoTopo ? ultimoTopo.kg : "");
+  html += "<div class=\"card home-peso home-topo-card\">" +
+    "<span class=\"home-rotulo\">Peso</span>";
+  if (ultimoTopo) {
+    html += "<strong class=\"home-peso-valor\">" + fmtKg(ultimoTopo.kg) + "</strong>" +
+      "<span class=\"ex-meta\">" + (pesoHojeTopo ? "hoje" : "último · " + fmtData(ultimoTopo.date)) +
+      (m7Topo != null ? " · média 7d " + fmtKg(m7Topo) : "") + "</span>" +
+      sparklinePesoHome();
+  } else {
+    html += "<span class=\"ex-meta\">Nenhum peso ainda. Registre o de hoje:</span>";
+  }
+  html += "<form id=\"form-peso-home\" novalidate>" +
+    "<div class=\"stepper home-peso-stepper\">" +
+    "<button type=\"button\" class=\"step-btn\" data-home-peso-step=\"-0.1\" aria-label=\"Diminuir 0,1kg\">−</button>" +
+    "<input id=\"home-peso-kg\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"82,4\" value=\"" + kgTopo + "\" aria-label=\"Peso de hoje em kg\">" +
+    "<button type=\"button\" class=\"step-btn\" data-home-peso-step=\"0.1\" aria-label=\"Aumentar 0,1kg\">+</button>" +
+    "</div>" +
+    "<button type=\"submit\" class=\"btn btn-primario home-topo-btn\">" + (pesoHojeTopo ? "Atualizar peso" : "Registrar peso") + "</button>" +
+    "<p id=\"home-peso-msg\" class=\"msg\" role=\"status\"></p></form>" +
+    "<button type=\"button\" class=\"btn btn-secundario btn-mini home-peso-detalhes\" id=\"home-ver-peso\">Detalhes</button></div>";
+  html += "</div>";
 
   // Resumo da semana (completo, vindo das Estatísticas): séries, treinos
   // feitos/previstos, sequência, destaque de progresso e decisões da semana.
@@ -582,7 +612,31 @@ function renderHome() {
     const d = decisaoEfetiva(s, mapaHome);
     if (d && contDecSemana[d] != null) contDecSemana[d]++;
   }
+  // Check dos dias da semana atual: ✓ dia com sessão realizada, ✗ dia de
+  // treino já passado sem registro, neutro hoje/futuro e descanso.
+  const faixaSemana = faixaSemanaPrograma(semanaAtual);
+  const diasComSessao = new Set(sessoesSemana.map((s) => {
+    const d = dataEfetivaSessao(s);
+    return d ? DIAS[(d.getDay() + 6) % 7].key : "";
+  }));
+  const hojeData = parseData(hojeISO());
+  const checkDias = DIAS.map((d) => {
+    const dataDia = new Date(faixaSemana.ini.getFullYear(), faixaSemana.ini.getMonth(), faixaSemana.ini.getDate());
+    dataDia.setDate(dataDia.getDate() + ordemDia(d.key));
+    const descanso = ehDescanso(d.key);
+    let classe, simbolo, rotulo;
+    if (diasComSessao.has(d.key)) { classe = "feito"; simbolo = "✓"; rotulo = "treinou"; }
+    else if (descanso) { classe = "descanso"; simbolo = "—"; rotulo = "descanso"; }
+    else if (dataDia < hojeData) { classe = "faltou"; simbolo = "✗"; rotulo = "faltou"; }
+    else if (dataDia.getTime() === hojeData.getTime()) { classe = "hoje"; simbolo = "•"; rotulo = "hoje, ainda sem registro"; }
+    else { classe = "futuro"; simbolo = "•"; rotulo = "ainda não chegou"; }
+    return "<span class=\"semana-dia " + classe + "\" data-dia-semana=\"" + d.key + "\" data-status=\"" + classe +
+      "\" role=\"img\" aria-label=\"" + esc(d.nome) + ": " + rotulo + "\">" +
+      "<span class=\"semana-dia-nome\">" + esc(d.curto.toUpperCase()) + "</span>" +
+      "<span class=\"semana-dia-simbolo\" aria-hidden=\"true\">" + simbolo + "</span></span>";
+  }).join("");
   html += "<h3 class=\"grupo-titulo\">Resumo da semana</h3><div class=\"card resumo-semana\">" +
+    "<div class=\"semana-check\" aria-label=\"Dias da semana: treinos feitos e faltas\">" + checkDias + "</div>" +
     "<div class=\"resumo-semana-numeros\">" +
     "<span><strong>" + seriesSemana + "</strong> séries na S" + semanaAtual + "</span>" +
     "<span><strong>" + treinosSemana + "/" + treinosPrevistos + "</strong> treinos</span>" +
@@ -621,21 +675,6 @@ function renderHome() {
   }
   html += "</div>";
 
-  // Peso de hoje + média 7 dias.
-  const ultimo = ultimoPeso();
-  const m7 = media7Hoje();
-  html += "<h3 class=\"grupo-titulo\">Peso</h3><div class=\"card home-peso\">";
-  if (!ultimo) {
-    html += "<p class=\"vazio\">Nenhum peso registrado ainda. Pese-se e registre para acompanhar a média de 7 dias.</p>";
-  } else {
-    const deHojePeso = ultimo.date === hojeISO();
-    html += "<div class=\"home-peso-topo\"><strong class=\"home-peso-valor\">" + fmtKg(ultimo.kg) + "</strong>" +
-      "<span class=\"ex-meta\">" + (deHojePeso ? "hoje" : "último · " + fmtData(ultimo.date)) +
-      (m7 != null ? " · média 7 dias " + fmtKg(m7) : "") + "</span></div>" +
-      sparklinePesoHome();
-  }
-  html += "<button type=\"button\" class=\"btn btn-primario\" id=\"home-registrar-peso\">Registrar peso</button></div>";
-
   el.innerHTML = html;
   el.querySelectorAll("[data-ir-ex]").forEach((b) =>
     b.addEventListener("click", () => irParaExercicio(Number(b.dataset.irEx))));
@@ -645,8 +684,34 @@ function renderHome() {
     render();
     trocarView("treino");
   });
-  const btnPeso = el.querySelector("#home-registrar-peso");
-  if (btnPeso) btnPeso.addEventListener("click", () => irParaPeso(null));
+  const btnVerPeso = el.querySelector("#home-ver-peso");
+  if (btnVerPeso) btnVerPeso.addEventListener("click", () => irParaPeso(null));
+  const campoPesoHome = el.querySelector("#home-peso-kg");
+  el.querySelectorAll("[data-home-peso-step]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (!campoPesoHome) return;
+      const atual = Number(String(campoPesoHome.value).replace(",", ".")) || (ultimoPeso() ? ultimoPeso().kg : 0);
+      campoPesoHome.value = Math.max(0, Math.round((atual + Number(b.dataset.homePesoStep)) * 10) / 10);
+    }));
+  const formPesoHome = el.querySelector("#form-peso-home");
+  if (formPesoHome) formPesoHome.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const msg = el.querySelector("#home-peso-msg");
+    const kg = Number(String(campoPesoHome.value).replace(",", "."));
+    if (!(kg >= 20 && kg <= 400)) { if (msg) msg.textContent = "Peso válido: 20 a 400 kg."; return; }
+    const kgOk = Math.round(kg * 10) / 10;
+    const hoje = hojeISO();
+    const mesmoDia = state.weights.find((w) => w.date === hoje);
+    if (mesmoDia) {
+      mesmoDia.kg = kgOk; // mantém a observação já registrada
+    } else {
+      const novoId = state.weights.length ? Math.max(...state.weights.map((x) => Number(x.id) || 0)) + 1 : 1;
+      state.weights.push({ id: novoId, date: hoje, kg: kgOk, note: null });
+    }
+    if (!saveState()) { if (msg) msg.textContent = "Não consegui salvar neste aparelho."; return; }
+    render();
+    mostrarToast("Peso salvo ✓");
+  });
 }
 
 // ---------- Renderização ----------
@@ -1462,16 +1527,29 @@ function itensProgressoQuantitativo(canonicos) {
   itens.sort((a, b) => (ordemClasse[a.classe] - ordemClasse[b.classe]) || (b.dRMpct - a.dRMpct));
   return itens;
 }
+let pqAmpliados = new Set();
 function itemProgressoHtml(i) {
-  return "<button type=\"button\" class=\"card stats-item pq-item\" data-ir-ex=\"" + i.ex.id +
-    "\" data-pq-classe=\"" + i.classe + "\" aria-label=\"Ver " + esc(i.ex.name) + " na aba Treino\">" +
+  const ampliado = pqAmpliados.has(Number(i.ex.id));
+  const seloClasse = i.classe === "progredindo" ? "prog" : i.classe === "estavel" ? "est" : "aten";
+  return "<div class=\"card stats-item pq-item\" data-pq-classe=\"" + i.classe + "\" data-pq-ex=\"" + i.ex.id + "\">" +
     "<span class=\"stats-item-topo\"><span class=\"ex-nome\">" + esc(i.ex.name) + "</span>" +
-    "<span class=\"selo pq-" + (i.classe === "progredindo" ? "prog" : i.classe === "estavel" ? "est" : "aten") + "\">" +
-    PQ_ROTULO[i.classe] + "</span></span>" +
-    "<span class=\"ultima pq-deltas\">carga <strong>" + fmtDeltaNum(i.dCarga, 1) + "kg" + (i.perSide ? " c" : "") +
-    "</strong> · reps <strong>" + fmtDeltaNum(i.dReps, 1) + "/sessão</strong> · 1RM <strong>" +
-    fmtDeltaNum(i.dRMpct, 1) + "%</strong>" +
-    (i.travado && i.classe === "atencao" ? " · mesma carga 3×" : "") + "</span></button>";
+    "<span class=\"pq-acoes\"><span class=\"selo pq-" + seloClasse + "\">" + PQ_ROTULO[i.classe] + "</span>" +
+    "<span class=\"pq-delta-principal " + (i.dRMpct > 0 ? "pos" : i.dRMpct < 0 ? "neg" : "") + "\">1RM " +
+    fmtDeltaNum(i.dRMpct, 1) + "%</span>" +
+    "<button type=\"button\" class=\"btn-ampliar\" data-pq-ampliar=\"" + i.ex.id + "\" aria-expanded=\"" +
+    (ampliado ? "true" : "false") + "\" aria-label=\"" + (ampliado ? "Recolher detalhes de " : "Ampliar detalhes de ") + esc(i.ex.name) + "\">" +
+    (ampliado ? "Recolher" : "Ampliar") + "</button></span></span>" +
+    (ampliado
+      ? "<button type=\"button\" class=\"pq-detalhe-btn\" data-ir-ex=\"" + i.ex.id +
+        "\" aria-label=\"Ver " + esc(i.ex.name) + " na aba Treino\">" +
+        "<span class=\"ultima pq-deltas\">carga <strong>" + fmtDeltaNum(i.dCarga, 1) + "kg" + (i.perSide ? " c" : "") +
+        "</strong> · reps <strong>" + fmtDeltaNum(i.dReps, 1) + "/sessão</strong> · 1RM <strong>" +
+        fmtDeltaNum(i.dRMpct, 1) + "%</strong>" +
+        (i.travado && i.classe === "atencao" ? " · mesma carga 3×" : "") +
+        " · últimas " + i.nRec + " sessões vs. " + i.nAnt + " anteriores</span>" +
+        "<span class=\"decisao-ir\">Ver no Treino →</span></button>"
+      : "") +
+    "</div>";
 }
 function chipProgressaoHtml(ex, conf) {
   const f = ultimaRealizada(ex.id);
@@ -1519,7 +1597,7 @@ function graficoProgressoGeral(canonicos) {
   }
   const primeira = pontos[0], ultima = pontos[pontos.length - 1];
   const variacao = primeira.media > 0 ? (ultima.media - primeira.media) / primeira.media * 100 : 0;
-  const W = 340, H = 150, X0 = 38, X1 = W - 8, Y0 = 16, Y1 = H - 24;
+  const W = 340, H = 128, X0 = 38, X1 = W - 8, Y0 = 12, Y1 = H - 22;
   let vMin = Math.min(...pontos.map((p) => p.media)), vMax = Math.max(...pontos.map((p) => p.media));
   const folga = ((vMax - vMin) || 1) * 0.15;
   vMin -= folga; vMax += folga;
@@ -1536,7 +1614,7 @@ function graficoProgressoGeral(canonicos) {
     "<circle cx=\"" + px(i).toFixed(1) + "\" cy=\"" + py(p.media).toFixed(1) + "\" r=\"10\" class=\"ponto-hit\" data-info=\"" +
     esc("Semana " + p.semana + " · 1RM médio " + fmtKg(p.media) + " · " + p.n + (p.n === 1 ? " exercício" : " exercícios")) +
     "\" data-x=\"" + (px(i) / W * 100).toFixed(1) + "\" data-y=\"" + (py(p.media) / H * 100).toFixed(1) + "\"/>").join("");
-  return "<div class=\"grafico-wrap\"><svg class=\"grafico grafico-compacto\" viewBox=\"0 0 " + W + " " + H +
+  return "<div class=\"grafico-wrap\"><svg class=\"grafico grafico-progresso-geral\" viewBox=\"0 0 " + W + " " + H + "\" height=\"" + H +
     "\" aria-label=\"Progresso geral: 1RM médio estimado por semana do programa\">" +
     gradeEixos(W, H, X0, X1, Y0, Y1, vMin, vMax, (v) => fmtKgCurto(v)) +
     "<polyline points=\"" + linha + "\" fill=\"none\" class=\"linha-media7\"/>" + hits +
@@ -1551,13 +1629,33 @@ function graficoProgressoGeral(canonicos) {
       : "") +
     " Toque num ponto.</p>";
 }
-function progressoPorGrupo(canonicos) {
-  // Variação % do 1RM médio de cada grupo: últimas 3 semanas do programa
-  // vs. 3 anteriores. Só exercícios com 1RM nos dois períodos entram, para
-  // a comparação ser justa.
+let periodoGrupoProg = "3"; // "3" | "6" | "s1"
+function periodosGrupoProg() {
   const atual = semanaAtualPrograma();
-  const recentes = [atual - 2, atual - 1, atual];
-  const anteriores = [atual - 5, atual - 4, atual - 3];
+  const faixa = (ini, fim) => {
+    const out = [];
+    for (let n = ini; n <= fim; n++) if (n >= 1) out.push(n);
+    return out;
+  };
+  if (periodoGrupoProg === "6") {
+    return { recentes: faixa(atual - 5, atual), anteriores: faixa(atual - 11, atual - 6),
+      rotulo: "últimas 6 semanas do programa vs. 6 anteriores" };
+  }
+  if (periodoGrupoProg === "s1") {
+    // Primeiras 3 semanas fechadas vs. últimas 3 fechadas (a atual, parcial, fica fora).
+    const fechadas = faixa(1, atual - 1);
+    const recentes = fechadas.slice(-3);
+    const anteriores = fechadas.filter((n) => !recentes.includes(n)).slice(0, 3);
+    return { recentes, anteriores, rotulo: "últimas 3 semanas fechadas vs. primeiras 3 (desde a Semana 1)" };
+  }
+  return { recentes: faixa(atual - 2, atual), anteriores: faixa(atual - 5, atual - 3),
+    rotulo: "últimas 3 semanas do programa vs. 3 anteriores" };
+}
+function progressoPorGrupo(canonicos) {
+  // Variação % do 1RM médio de cada grupo no período selecionado. Só
+  // exercícios com 1RM nos dois períodos entram, para a comparação ser justa.
+  const { recentes, anteriores } = periodosGrupoProg();
+  if (!recentes.length || !anteriores.length) return [];
   const mediaPeriodo = (ex, semanas) => {
     const valores = semanas.map((n) => melhor1RMSemana(ex, n)).filter((v) => v != null);
     return valores.length ? valores.reduce((a, v) => a + v, 0) / valores.length : null;
@@ -1575,9 +1673,14 @@ function progressoPorGrupo(canonicos) {
     .sort((a, b) => b.variacao - a.variacao);
 }
 function graficoProgressoPorGrupo(canonicos) {
+  const periodos = periodosGrupoProg();
+  const seletor = "<div class=\"cfg-segmentos periodo-grupo\" role=\"group\" aria-label=\"Período do progresso por grupo\">" +
+    [["3", "3 sem × 3 sem"], ["6", "6 sem × 6 sem"], ["s1", "Desde a Semana 1"]].map(([v, rot]) =>
+      "<button type=\"button\" class=\"cfg-seg" + (periodoGrupoProg === v ? " ativa" : "") +
+      "\" data-periodo-grupo=\"" + v + "\" aria-pressed=\"" + (periodoGrupoProg === v ? "true" : "false") + "\">" + rot + "</button>").join("") + "</div>";
   const grupos = progressoPorGrupo(canonicos);
   if (!grupos.length) {
-    return "<p class=\"vazio\">Treine nas próximas semanas para comparar o progresso por grupo (últimas 3 semanas vs. 3 anteriores).</p>";
+    return seletor + "<p class=\"vazio\">Sem dados suficientes neste período (" + periodos.rotulo + "). Treine mais algumas semanas ou escolha outro período.</p>";
   }
   const maxAbs = Math.max(...grupos.map((g) => Math.abs(g.variacao)), 1);
   const linhas = grupos.map((g) => {
@@ -1590,8 +1693,8 @@ function graficoProgressoPorGrupo(canonicos) {
       (positiva ? "left:50%;width:" + largura.toFixed(1) + "%" : "right:50%;width:" + largura.toFixed(1) + "%") + "\"></span></span>" +
       "<span class=\"grupo-prog-valor " + (positiva ? "pos" : "neg") + "\">" + fmtDeltaNum(g.variacao, 1) + "%</span></div>";
   }).join("");
-  return "<div class=\"grupos-prog\">" + linhas + "</div>" +
-    "<p class=\"muted grafico-nota\">Variação do 1RM médio: últimas 3 semanas do programa vs. 3 anteriores, por grupo muscular.</p>";
+  return seletor + "<div class=\"grupos-prog\">" + linhas + "</div>" +
+    "<p class=\"muted grafico-nota\">Variação do 1RM médio: " + periodos.rotulo + ", por grupo muscular.</p>";
 }
 // Incremento para a carga sugerida (mesma lógica do registro, sem depender
 // do liga/desliga do aumento automático: aqui é só a sugestão para decidir).
@@ -1603,12 +1706,22 @@ function incrementoPadrao(base) {
   if ((base.perSide && base.loadKg <= 20) || base.loadKg <= 15) return 1;
   return 2.5;
 }
-function linhaDecisaoHtml(ex, detalhe, seloClasse, seloTxt) {
-  return "<button type=\"button\" class=\"decisao-item\" data-ir-ex=\"" + ex.id +
-    "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">" +
+let decisoesAmpliadas = new Set();
+function linhaDecisaoHtml(ex, detalhe, seloClasse, seloTxt, chave) {
+  const ampliada = decisoesAmpliadas.has(chave);
+  return "<div class=\"decisao-item\" data-decisao=\"" + chave + "\">" +
     "<span class=\"decisao-topo\"><span class=\"decisao-nome\">" + esc(ex.name) + "</span>" +
-    "<span class=\"selo " + seloClasse + "\">" + seloTxt + "</span></span>" +
-    "<span class=\"decisao-detalhe\">" + detalhe + "</span></button>";
+    "<span class=\"decisao-acoes\"><span class=\"selo " + seloClasse + "\">" + seloTxt + "</span>" +
+    "<button type=\"button\" class=\"btn-ampliar\" data-decisao-ampliar=\"" + chave + "\" aria-expanded=\"" +
+    (ampliada ? "true" : "false") + "\" aria-label=\"" + (ampliada ? "Recolher detalhes de " : "Ampliar detalhes de ") + esc(ex.name) + "\">" +
+    (ampliada ? "Recolher" : "Ampliar") + "</button></span></span>" +
+    (ampliada
+      ? "<button type=\"button\" class=\"decisao-detalhe-btn\" data-ir-ex=\"" + ex.id +
+        "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">" +
+        "<span class=\"decisao-detalhe\">" + detalhe + "</span>" +
+        "<span class=\"decisao-ir\">Ver no Treino →</span></button>"
+      : "") +
+    "</div>";
 }
 function cartaoDecisoesHtml(canonicos, prontos, topo1, itens) {
   const atencao = itens.filter((i) => i.classe === "atencao");
@@ -1621,7 +1734,7 @@ function cartaoDecisoesHtml(canonicos, prontos, topo1, itens) {
       ? rotuloSessao(f) + ": <strong>" + esc(fmtCarga(f)) + "</strong> · " + f.reps.join("/") +
         (sugerida != null ? " → sugerido: <strong>" + fmtKg(sugerida) + (f.perSide ? " c" : "") + "</strong>" : "")
       : "";
-    return linhaDecisaoHtml(ex, detalhe, "up", "↑ 2/2");
+    return linhaDecisaoHtml(ex, detalhe, "up", "↑ 2/2", "pronto-" + ex.id);
   }).join("") : "<p class=\"vazio decisoes-vazio\">Ninguém confirmado 2/2 agora.</p>";
   html += "<p class=\"home-prog-titulo\">Confirmar na próxima (= 1/2)</p>";
   html += topo1.length ? topo1.map((ex) => {
@@ -1630,14 +1743,14 @@ function cartaoDecisoesHtml(canonicos, prontos, topo1, itens) {
       ? rotuloSessao(f) + ": <strong>" + esc(fmtCarga(f)) + "</strong> · " + f.reps.join("/") +
         " — repita o topo para subir na seguinte"
       : "";
-    return linhaDecisaoHtml(ex, detalhe, "keep", "= 1/2");
+    return linhaDecisaoHtml(ex, detalhe, "keep", "= 1/2", "confirmar-" + ex.id);
   }).join("") : "<p class=\"vazio decisoes-vazio\">Ninguém aguardando confirmação.</p>";
   html += "<p class=\"home-prog-titulo\">Em atenção / parados</p>";
   html += atencao.length ? atencao.slice(0, 5).map((i) => {
     const detalhe = "carga <strong>" + fmtDeltaNum(i.dCarga, 1) + "kg</strong> · reps <strong>" +
       fmtDeltaNum(i.dReps, 1) + "/sessão</strong> · 1RM <strong>" + fmtDeltaNum(i.dRMpct, 1) + "%</strong>" +
       (i.travado ? " · mesma carga nas últimas 3 sessões" : "");
-    return linhaDecisaoHtml(i.ex, detalhe, "pq-aten", "Atenção");
+    return linhaDecisaoHtml(i.ex, detalhe, "pq-aten", "Atenção", "atencao-" + i.ex.id);
   }).join("") : "<p class=\"vazio decisoes-vazio\">Nenhum exercício em atenção.</p>";
   return html + "</div>";
 }
@@ -1779,6 +1892,23 @@ function renderProgresso() {
     pqExpandido = !pqExpandido;
     renderProgresso();
   });
+  wrap.querySelectorAll("[data-periodo-grupo]").forEach((b) =>
+    b.addEventListener("click", () => {
+      periodoGrupoProg = b.dataset.periodoGrupo;
+      renderProgresso();
+    }));
+  wrap.querySelectorAll("[data-decisao-ampliar]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const chave = b.dataset.decisaoAmpliar;
+      if (decisoesAmpliadas.has(chave)) decisoesAmpliadas.delete(chave); else decisoesAmpliadas.add(chave);
+      renderProgresso();
+    }));
+  wrap.querySelectorAll("[data-pq-ampliar]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = Number(b.dataset.pqAmpliar);
+      if (pqAmpliados.has(id)) pqAmpliados.delete(id); else pqAmpliados.add(id);
+      renderProgresso();
+    }));
   const sel = wrap.querySelector("#evolucao-exercicio");
   if (sel) sel.addEventListener("change", () => {
     evolucaoStatsId = Number(sel.value);

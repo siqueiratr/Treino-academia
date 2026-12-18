@@ -757,3 +757,51 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
 .decisao-nome{font-weight:700; font-size:15px}
 .decisao-detalhe{display:block; color:var(--muted); font-size:13px; margin-top:2px}
 .decisoes-vazio{margin:2px 0 4px; font-size:13.5px}
+
+/* v20: Home em duas colunas, check da semana e Estatísticas enxutas */
+.home-topo{display:grid; grid-template-columns:1.02fr .98fr; gap:8px; align-items:stretch}
+.home-topo-card{padding:10px 11px; margin-bottom:0}
+.home-topo .home-treino-titulo{font-size:22px}
+.home-treino-foco{font-weight:700; font-size:14px; color:var(--accent-ink)}
+.home-feitos{margin-top:2px}
+.home-topo-btn{width:100%; margin-top:auto; padding:8px 10px; min-height:42px}
+.home-peso-valor{font-size:25px}
+.home-peso-stepper{margin-top:6px}
+.home-peso-stepper .step-btn{flex:0 0 36px; min-height:42px; padding:4px 2px}
+#form-peso-home input[type="number"]{min-height:42px; font-size:16px; font-weight:700; text-align:center; min-width:0; padding:4px 2px}
+.home-peso-stepper input::-webkit-outer-spin-button,.home-peso-stepper input::-webkit-inner-spin-button{-webkit-appearance:none; margin:0}
+.home-peso-stepper input{-moz-appearance:textfield; appearance:textfield}
+.home-proximo{margin-top:2px}
+#form-peso-home{width:100%}
+#form-peso-home .msg{font-size:12.5px; min-height:0; margin:4px 0 0}
+.home-peso-detalhes{margin-top:6px; align-self:flex-start}
+.home-topo .home-spark{height:30px}
+.semana-check{display:grid; grid-template-columns:repeat(7,1fr); gap:5px; margin-bottom:8px}
+.semana-dia{display:flex; flex-direction:column; align-items:center; gap:1px; padding:5px 2px; border-radius:10px; border:1px solid var(--border); background:var(--surface2); color:var(--muted)}
+.semana-dia-nome{font-size:10.5px; font-weight:800; letter-spacing:.06em}
+.semana-dia-simbolo{font-size:15px; font-weight:800; line-height:1.1}
+.semana-dia.feito{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
+.semana-dia.faltou{background:var(--coral-soft); border-color:transparent; color:var(--coral)}
+.semana-dia.hoje{border-color:var(--accent-ink); color:var(--accent-ink); background:var(--surface)}
+.semana-dia.descanso,.semana-dia.futuro{opacity:.75}
+.grafico-progresso-geral{aspect-ratio:340/128; width:100%}
+.periodo-grupo{margin:2px 0 8px; display:grid; grid-template-columns:1fr 1fr 1.25fr; gap:6px}
+.periodo-grupo .cfg-seg{min-height:38px; padding:6px 4px; font-size:12.5px; text-align:center; white-space:normal}
+.btn-ampliar{min-height:34px; padding:4px 10px; border-radius:999px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; flex:0 0 auto}
+.decisao-acoes{display:inline-flex; align-items:center; gap:6px; flex:0 0 auto}
+.decisao-detalhe-btn,.pq-detalhe-btn{display:block; width:100%; text-align:left; background:none; border:none; padding:4px 0 2px; font:inherit; color:var(--text); cursor:pointer}
+.decisao-ir{display:block; color:var(--accent-ink); font-weight:700; font-size:13px; margin-top:3px}
+.pq-acoes{display:inline-flex; align-items:center; gap:6px; flex:0 0 auto}
+.pq-delta-principal{font-weight:800; font-size:13px; color:var(--muted)}
+.pq-delta-principal.pos{color:var(--accent-ink)}
+.pq-delta-principal.neg{color:var(--coral)}
+.pq-item .stats-item-topo{gap:6px}
+.pq-item .ex-nome{min-width:0}
+@media (max-width:380px){
+  .home-topo{gap:6px}
+  .home-topo-card{padding:9px}
+  .home-topo .home-treino-titulo{font-size:19px}
+  .home-peso-valor{font-size:22px}
+  .pq-item .ex-nome{font-size:14px}
+  .pq-delta-principal{font-size:12px}
+}
