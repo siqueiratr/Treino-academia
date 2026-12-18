@@ -555,14 +555,12 @@ function renderHome() {
     const resolvidos = new Set(deHoje.map((s) => Number(s.exerciseId))).size;
     const pct = exsAlvo.length ? Math.round(resolvidos / exsAlvo.length * 100) : 0;
     const concluido = exsAlvo.length > 0 && resolvidos >= exsAlvo.length;
-    const proximoHoje = exerciciosPendentesHoje(exsAlvo)[0] || null;
     html += "<div class=\"card home-treino home-topo-card\">" +
       "<span class=\"home-rotulo\">Treino de hoje</span>" +
       "<strong class=\"home-treino-titulo\">" + esc(hojeInfo.nome) + "</strong>" +
       "<span class=\"home-treino-foco\">" + esc(hojeInfo.treino) + "</span>" +
-      "<span class=\"ex-meta home-feitos\">" + resolvidos + "/" + exsAlvo.length + " feitos" + (concluido ? " · concluído ✓" : "") + "</span>" +
-      (proximoHoje ? "<span class=\"ex-meta home-proximo\">Próximo: " + esc(proximoHoje.name) + "</span>" : "") +
-      "<div class=\"progresso-barra home-barra\"><div style=\"width:" + pct + "%\"></div></div>" +
+      "<div class=\"home-feitos-linha\"><span class=\"ex-meta home-feitos\">" + resolvidos + "/" + exsAlvo.length + " feitos" + (concluido ? " · concluído ✓" : "") + "</span>" +
+      "<div class=\"progresso-barra home-barra\"><div style=\"width:" + pct + "%\"></div></div></div>" +
       "<button type=\"button\" class=\"btn btn-primario home-topo-btn\" id=\"home-abrir-treino\" data-home-dia=\"" + hojeKey + "\">" +
       (concluido ? "Ver treino" : resolvidos ? "Continuar" : "Abrir treino") + "</button></div>";
   }
@@ -632,31 +630,34 @@ function renderHome() {
     const ini = pontosFechados[0], fim = pontosFechados[pontosFechados.length - 1];
     variacaoGeral = (fim.media - ini.media) / ini.media * 100;
   }
-  const chipsProntos = prontos.map((ex) =>
-    "<button type=\"button\" class=\"selo up selo-clicavel\" data-ir-ex=\"" + ex.id +
-    "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">↑ " + esc(ex.name) + "</button>").join("");
-  html += "<h3 class=\"grupo-titulo\">Sua semana</h3><div class=\"card resumo-semana sua-semana\">" +
-    "<div class=\"semana-check\" aria-label=\"Dias da semana: treinos feitos e faltas\">" + checkDias + "</div>" +
-    "<div class=\"resumo-semana-numeros\">" +
-    "<span><strong>" + seriesSemana + "</strong> séries na S" + semanaAtual + "</span>" +
-    "<span><strong>" + treinosSemana + "/" + treinosPrevistos + "</strong> treinos</span>" +
-    "<span><strong>" + seqSemanas + "</strong> " + (seqSemanas === 1 ? "semana seguida" : "semanas seguidas") + "</span></div>" +
-    "<div class=\"sua-semana-progresso\">" +
+  const prontosLinks = prontos.map((ex) =>
+    "<button type=\"button\" class=\"link-ex\" data-ir-ex=\"" + ex.id +
+    "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">" + esc(ex.name) + "</button>").join(", ");
+  html += "<div class=\"sua-semana-cabecalho\"><h3 class=\"grupo-titulo\">Sua semana · Semana " + semanaAtual + "</h3>" +
+    "<button type=\"button\" class=\"link-stats\" id=\"home-ver-stats\">Estatísticas ›</button></div>" +
+    "<div class=\"card resumo-semana sua-semana\">" +
+    "<section class=\"semana-bloco\"><span class=\"semana-bloco-rotulo\">Dias</span>" +
+    "<div class=\"semana-check\" aria-label=\"Dias da semana: treinos feitos e faltas\">" + checkDias + "</div></section>" +
+    "<section class=\"semana-bloco\"><span class=\"semana-bloco-rotulo\">Constância</span>" +
+    "<p class=\"semana-constancia\"><strong>" + treinosSemana + " de " + treinosPrevistos + " treinos</strong> · <strong>" +
+    seqSemanas + (seqSemanas === 1 ? " semana seguida" : " semanas seguidas") + "</strong> · <strong>" +
+    seriesSemana + (seriesSemana === 1 ? " série" : " séries") + "</strong></p></section>" +
+    "<section class=\"semana-bloco\"><span class=\"semana-bloco-rotulo\">Progresso</span>" +
+    (variacaoGeral != null
+      ? "<p class=\"semana-forca\">Força geral <strong class=\"prog-variacao\" data-variacao-geral=\"" +
+        variacaoGeral.toFixed(1) + "\">" + fmtDeltaNum(variacaoGeral, 1) + "%</strong> desde a S1</p>"
+      : "") +
     (prontos.length
-      ? "<span class=\"sua-semana-rotulo\">Prontos ↑</span><span class=\"sua-semana-chips\">" + chipsProntos + "</span>"
-      : "<span class=\"sua-semana-rotulo\">Prontos ↑</span><span class=\"ex-meta\">ninguém ainda</span>") +
-    (topo1.length ? "<span class=\"selo keep\">1/2 · " + topo1.length + "</span>" : "") +
-    "</div>" +
+      ? "<p class=\"semana-pronto\">Pronto pra subir: " + prontosLinks + "</p>"
+      : "<p class=\"semana-pronto semana-vazio\">Ninguém pronto pra subir ainda</p>") +
     (destaqueHome
-      ? "<p class=\"resumo-destaque\">Destaque: <button type=\"button\" class=\"link-ex\" data-ir-ex=\"" + destaqueHome.ex.id +
+      ? "<p class=\"semana-destaque\">Destaque: <button type=\"button\" class=\"link-ex\" data-ir-ex=\"" + destaqueHome.ex.id +
         "\">" + esc(destaqueHome.ex.name) + "</button> · 1RM " + fmtDeltaNum(destaqueHome.dRMpct, 1) + "%</p>"
       : "") +
-    (variacaoGeral != null
-      ? "<p class=\"resumo-destaque\">Força geral desde a Semana 1: <strong class=\"prog-variacao\" data-variacao-geral=\"" +
-        variacaoGeral.toFixed(1) + "\">" + fmtDeltaNum(variacaoGeral, 1) + "%</strong> no 1RM médio</p>"
+    (topo1.length
+      ? "<p class=\"semana-topo1\">" + topo1.length + (topo1.length === 1 ? " exercício confirmando" : " exercícios confirmando") + " na próxima (1/2)</p>"
       : "") +
-    "<button type=\"button\" class=\"btn btn-secundario btn-mini sua-semana-stats\" id=\"home-ver-stats\">Ver estatísticas</button>" +
-    "</div>";
+    "</section></div>";
 
   el.innerHTML = html;
   el.querySelectorAll("[data-ir-ex]").forEach((b) =>

@@ -771,7 +771,6 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
 #form-peso-home input[type="number"]{min-height:42px; font-size:16px; font-weight:700; text-align:center; min-width:0; padding:4px 2px}
 .home-peso-stepper input::-webkit-outer-spin-button,.home-peso-stepper input::-webkit-inner-spin-button{-webkit-appearance:none; margin:0}
 .home-peso-stepper input{-moz-appearance:textfield; appearance:textfield}
-.home-proximo{margin-top:2px}
 #form-peso-home{width:100%}
 #form-peso-home .msg{font-size:12.5px; min-height:0; margin:4px 0 0}
 .home-peso-detalhes{margin-top:6px; align-self:flex-start}
@@ -822,3 +821,23 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
 .sua-semana .resumo-destaque{margin:0; font-size:13.5px}
 .sua-semana-stats{align-self:flex-start; margin-top:1px}
 #view-home .grupo-titulo{margin:10px 2px 5px}
+
+/* v22: card de treino compacto e "Sua semana" em blocos rotulados */
+.home-feitos-linha{display:flex; align-items:center; gap:8px; width:100%; margin-top:2px}
+.home-feitos-linha .home-feitos{flex:0 0 auto; margin-top:0; white-space:nowrap}
+.home-feitos-linha .home-barra{flex:1 1 auto; width:auto; margin:0}
+.sua-semana-cabecalho{display:flex; align-items:center; gap:8px}
+.sua-semana-cabecalho .grupo-titulo{flex:1; min-width:0}
+.link-stats{background:none; border:none; font:inherit; font-weight:700; font-size:13.5px; color:var(--accent-ink); cursor:pointer; padding:6px 2px; flex:0 0 auto}
+.sua-semana{display:block; padding:2px 12px 10px}
+.semana-bloco{padding:9px 0 3px}
+.semana-bloco + .semana-bloco{border-top:1px solid var(--border)}
+.semana-bloco-rotulo{display:block; font-size:11px; font-weight:800; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:6px}
+.sua-semana .semana-check{margin-bottom:2px}
+.semana-constancia{margin:0; font-size:14px; line-height:1.5}
+.semana-constancia strong{font-family:var(--display); font-size:17px; letter-spacing:.02em}
+.semana-forca{margin:0; font-size:14.5px}
+.semana-forca strong{font-family:var(--display); font-size:22px; letter-spacing:.02em; color:var(--accent-ink); vertical-align:-2px}
+.semana-pronto,.semana-destaque{margin:5px 0 0; font-size:14px}
+.semana-vazio{color:var(--muted)}
+.semana-topo1{margin:4px 0 0; font-size:12.5px; color:var(--muted)}
