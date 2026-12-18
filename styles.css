@@ -272,11 +272,32 @@ form textarea{margin-top:5px; min-height:auto; resize:vertical}
 .toggle.ativa{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
 fieldset{border:1px solid var(--border); border-radius:16px; margin-top:10px; padding:10px 12px}
 legend{font-weight:700; padding:0 6px; font-size:14px}
-.reps{display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
-.rep-campo{text-align:left; min-width:0}
-.rep-campo span{display:block; color:var(--muted); font-size:12px; font-weight:600; margin-bottom:4px}
-.stepper-rep input{min-height:44px; text-align:center; font-size:19px; font-weight:700; padding:6px 2px}
-.stepper-rep .step-btn{flex-basis:38px; min-height:44px; font-size:20px}
+/* Repetições: uma série por linha, compacta e fácil de tocar na academia */
+.reps{display:flex; flex-direction:column; gap:6px}
+.rep-linha{
+  display:grid; grid-template-columns:56px 48px 1fr 48px minmax(64px,auto);
+  align-items:center; gap:6px; min-height:50px;
+  background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:3px 6px;
+}
+.rep-rotulo{color:var(--muted); font-size:13px; font-weight:700; white-space:nowrap}
+.rep-linha .step-btn{flex:none; width:48px; min-height:44px; font-size:24px; border-radius:10px}
+.rep-linha input.rep-input{
+  width:100%; min-height:44px; text-align:center; font-size:21px; font-weight:700;
+  padding:4px 2px; background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  font-variant-numeric:tabular-nums;
+}
+.rep-ref{color:var(--muted); font-size:12.5px; font-weight:600; white-space:nowrap; text-align:right}
+.igual-linha{display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap}
+.igual-linha .sugestao{margin:0}
+/* Progresso do treino de hoje e próximo exercício */
+.progresso-dia{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:10px 12px; margin-bottom:10px}
+.progresso-dia-topo{display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:14px}
+.progresso-dia-topo strong{font-family:var(--display); font-size:19px; letter-spacing:.04em; text-transform:uppercase}
+.progresso-barra{height:10px; background:var(--surface2); border-radius:999px; overflow:hidden; margin-top:7px}
+.progresso-barra>div{height:100%; background:var(--accent); border-radius:999px; transition:width .3s ease}
+.card.proximo{border:2px solid var(--accent-ink); box-shadow:0 0 0 3px var(--accent)}
+.selo-proximo{background:var(--accent); color:var(--on-accent); border-radius:999px; padding:3px 9px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.04em}
+.resumo-hoje .btn{margin-top:8px; align-self:flex-start}
 
 /* Linha de decisão Auto/↑/=/↓/F */
 .decisoes{display:grid; grid-template-columns:repeat(5,1fr); gap:6px}

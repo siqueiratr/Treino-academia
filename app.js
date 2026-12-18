@@ -478,6 +478,58 @@ function sparkline(exercicio) {
     "<circle cx=\"" + ultimo[0].toFixed(1) + "\" cy=\"" + ultimo[1].toFixed(1) + "\" r=\"3\" vector-effect=\"non-scaling-stroke\"/></svg>";
 }
 
+
+// ---------- Progresso do treino de hoje ----------
+let destaqueProximoId = null;
+function sessoesDeHojeDoDia(exercicios) {
+  const hoje = hojeISO();
+  const ids = new Set(exercicios.map((e) => Number(e.id)));
+  return state.sessions.filter((s) => s.date === hoje && ids.has(Number(s.exerciseId)));
+}
+function exerciciosPendentesHoje(exercicios) {
+  const resolvidos = new Set(sessoesDeHojeDoDia(exercicios).map((s) => Number(s.exerciseId)));
+  return exercicios.filter((e) => !resolvidos.has(Number(e.id)));
+}
+function proximoPendenteApos(exercicios, exerciseId) {
+  const pendentes = exerciciosPendentesHoje(exercicios);
+  if (!pendentes.length) return null;
+  const i = exercicios.findIndex((e) => Number(e.id) === Number(exerciseId));
+  const depois = pendentes.find((e) => exercicios.indexOf(e) > i);
+  return depois || pendentes[0];
+}
+function recordesDoDia(exercicios) {
+  const hoje = hojeISO();
+  const recordes = [];
+  for (const ex of exercicios) {
+    const deHoje = sessoesDeHojeDoDia([ex]).filter((s) => s.loadKg != null && s.status !== "skipped");
+    if (!deHoje.length) continue;
+    const maiorHoje = Math.max(...deHoje.map((s) => s.loadKg));
+    const anteriores = sessoesDo(ex.id).filter((s) =>
+      s.loadKg != null && s.status !== "skipped" && (!s.date || s.date < hoje) &&
+      dataEfetivaSessao(s) < parseData(hoje));
+    const maiorAntes = anteriores.length ? Math.max(...anteriores.map((s) => s.loadKg)) : null;
+    if (maiorAntes == null || maiorHoje > maiorAntes) {
+      recordes.push({ nome: ex.name, kg: maiorHoje, perSide: deHoje.find((s) => s.loadKg === maiorHoje).perSide });
+    }
+  }
+  return recordes;
+}
+function resumoTextoDoDia(exercicios) {
+  const info = diaInfo(diaSelecionado);
+  const deHoje = sessoesDeHojeDoDia(exercicios);
+  const vol = deHoje.reduce((a, s) => a + volumeSessao(s), 0);
+  const linhas = ["Treino de " + info.nome.toLowerCase() + " (" + fmtData(hojeISO()) + ") — " + esc(info.treino)];
+  for (const ex of exercicios) {
+    const s = deHoje.filter((x) => Number(x.exerciseId) === Number(ex.id)).pop();
+    linhas.push(s ? ex.name + ": " + fmtSessao(s) : ex.name + ": —");
+  }
+  linhas.push("Volume total: " + fmtVolume(vol));
+  for (const r of recordesDoDia(exercicios)) {
+    linhas.push("Recorde: " + r.nome + " " + fmtKgCurto(r.kg) + "kg" + (r.perSide ? " c" : ""));
+  }
+  return linhas.join("\n");
+}
+
 function renderExercicios() {
   const wrap = $("#lista-exercicios");
   const info = diaInfo(diaSelecionado);
@@ -499,19 +551,30 @@ function renderExercicios() {
     .sort((a, b) => a.sortOrder - b.sortOrder);
   let grupoAtual = null;
   let html = "";
-  // Resumo do treino de hoje (só quando o dia selecionado é hoje e já há registro de hoje)
+  // Barra de progresso do treino de hoje + resumo ao concluir
+  let proximoId = null;
   if (diaSelecionado === diaHojeKey() && exercicios.length) {
-    const hoje = hojeISO();
-    const deHoje = state.sessions.filter((s) =>
-      s.date === hoje && s.status !== "skipped" && exercicios.some((e) => e.id === s.exerciseId));
+    const deHoje = sessoesDeHojeDoDia(exercicios);
+    const feitos = new Set(deHoje.filter((s) => s.status !== "skipped").map((s) => Number(s.exerciseId))).size;
+    const resolvidos = new Set(deHoje.map((s) => Number(s.exerciseId))).size;
+    const pendentes = exerciciosPendentesHoje(exercicios);
+    const proximo = pendentes.find((e) => Number(e.id) === Number(destaqueProximoId)) || pendentes[0] || null;
+    proximoId = proximo ? Number(proximo.id) : null;
+    const pct = Math.round((resolvidos / exercicios.length) * 100);
+    html += "<div class=\"progresso-dia\"><div class=\"progresso-dia-topo\"><strong>Treino de hoje</strong>" +
+      "<span>" + resolvidos + "/" + exercicios.length + " exercícios</span></div>" +
+      "<div class=\"progresso-barra\"><div style=\"width:" + pct + "%\"></div></div></div>";
     if (deHoje.length) {
-      const feitos = new Set(deHoje.map((s) => s.exerciseId)).size;
       const vol = deHoje.reduce((a, s) => a + volumeSessao(s), 0);
       const series = deHoje.reduce((a, s) => a + (s.reps ? s.reps.length : 0), 0);
-      const completo = feitos >= exercicios.length;
+      const completo = resolvidos >= exercicios.length;
+      const recs = completo ? recordesDoDia(exercicios) : [];
       html += "<div class=\"card resumo-hoje\"><strong>" +
         (completo ? "Treino de hoje concluído ✓" : "Treino de hoje em andamento") + "</strong>" +
-        "<span>" + feitos + "/" + exercicios.length + " exercícios · " + series + " séries · volume " + fmtVolume(vol) + "</span></div>";
+        "<span>" + feitos + "/" + exercicios.length + " exercícios · " + series + " séries · volume " + fmtVolume(vol) + "</span>" +
+        (recs.length ? "<span>Recordes do dia: " + recs.map((r) => esc(r.nome) + " " + fmtKgCurto(r.kg) + "kg" + (r.perSide ? " c" : "")).join(" · ") + "</span>" : "") +
+        (completo ? "<button type=\"button\" class=\"btn btn-mini\" data-copiar-resumo>Copiar resumo</button>" : "") +
+        "</div>";
     }
   }
   for (const ex of exercicios) {
@@ -532,12 +595,13 @@ function renderExercicios() {
     const vinculoTxt = vinculados.length > 1
       ? " · mesmo exercício em " + diasVinculadosTxt(ex)
       : "";
-    html += "<article class=\"card\">" +
+    const ehProximo = proximoId != null && Number(ex.id) === proximoId;
+    html += "<article class=\"card" + (ehProximo ? " proximo" : "") + "\" data-exercicio-id=\"" + ex.id + "\">" +
       "<div class=\"ex-cabecalho\"><div>" +
         "<h3 class=\"ex-nome\">" + esc(ex.name) + "</h3>" +
         "<div class=\"ex-meta\">" + ex.targetSets + "x" + ex.repMin + "-" + ex.repMax +
         " · descanso " + esc(ex.restLabel) + (ex.perSide ? " · carga por lado (c)" : "") + vinculoTxt + "</div>" +
-      "</div>" + selo + "</div>" +
+      "</div>" + (ehProximo ? "<span class=\"selo-proximo\">Próximo</span>" : selo) + "</div>" +
       "<p class=\"ultima\">" + (ultima
         ? rotuloSessao(ultima) + ": <strong>" + esc(fmtSessao(ultima)) + "</strong>" +
           (ultima.date ? " <span class=\"muted\">(" + fmtData(ultima.date) + ")</span>" : "")
@@ -595,6 +659,20 @@ function renderExercicios() {
       const [exId, delta] = b.dataset.exMover.split(":").map(Number);
       moverExercicio(exId, delta);
     }));
+  const btnCopiarResumo = wrap.querySelector("[data-copiar-resumo]");
+  if (btnCopiarResumo) btnCopiarResumo.addEventListener("click", async () => {
+    const texto = resumoTextoDoDia(exercicios);
+    try {
+      await navigator.clipboard.writeText(texto);
+      mostrarToast("Resumo copiado ✓");
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = texto; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); mostrarToast("Resumo copiado ✓"); }
+      catch (err) { mostrarToast("Não consegui copiar neste aparelho."); }
+      ta.remove();
+    }
+  });
   const btnAdd = wrap.querySelector("[data-ex-adicionar]");
   if (btnAdd) btnAdd.addEventListener("click", () => abrirExercicio(null));
 }
@@ -895,20 +973,34 @@ function renderDados() {
 // ---------- Formulário de sessão ----------
 function exercicioPorId(id) { return state.exercises.find((e) => Number(e.id) === Number(id)); }
 
-function montarReps(quantidade, valores) {
+let ultimaBaseForm = null; // última sessão realizada (referência do formulário)
+function montarReps(quantidade, valores, referencias) {
   const wrap = $("#f-reps");
   wrap.innerHTML = "";
   for (let i = 0; i < quantidade; i++) {
-    const div = document.createElement("div");
-    div.className = "rep-campo";
-    div.innerHTML = "<span>Série " + (i + 1) + "</span>";
+    const linha = document.createElement("div");
+    linha.className = "rep-linha";
+    const rotulo = document.createElement("span");
+    rotulo.className = "rep-rotulo";
+    rotulo.textContent = "Série " + (i + 1);
     const input = document.createElement("input");
     input.type = "number"; input.inputMode = "numeric"; input.min = "0"; input.max = "99";
+    input.className = "rep-input";
+    input.setAttribute("pattern", "[0-9]*");
+    input.setAttribute("enterkeyhint", i < quantidade - 1 ? "next" : "done");
+    input.setAttribute("aria-label", "Repetições da série " + (i + 1));
     input.placeholder = "reps";
     if (valores && valores[i] != null) input.value = valores[i];
     input.addEventListener("input", atualizarSugestaoForm);
-    const stepper = document.createElement("div");
-    stepper.className = "stepper stepper-rep";
+    input.addEventListener("focus", () => { try { input.select(); } catch (e) {} });
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const inputs = Array.from(wrap.querySelectorAll("input.rep-input"));
+      const prox = inputs[inputs.indexOf(input) + 1];
+      if (prox) { prox.focus(); try { prox.select(); } catch (err) {} }
+      else input.blur();
+    });
     const menos = document.createElement("button");
     menos.type = "button"; menos.className = "step-btn"; menos.textContent = "−";
     menos.setAttribute("aria-label", "Diminuir repetições da série " + (i + 1));
@@ -923,13 +1015,28 @@ function montarReps(quantidade, valores) {
       input.value = Math.min(99, (Number(input.value) || 0) + 1);
       atualizarSugestaoForm();
     });
-    stepper.append(menos, input, mais);
-    div.appendChild(stepper);
-    wrap.appendChild(div);
+    const ref = document.createElement("span");
+    ref.className = "rep-ref";
+    ref.textContent = referencias && referencias[i] != null ? "última: " + referencias[i] : "";
+    linha.append(rotulo, menos, input, mais, ref);
+    wrap.appendChild(linha);
   }
 }
+function referenciasForm() {
+  return ultimaBaseForm && ultimaBaseForm.reps ? ultimaBaseForm.reps : null;
+}
+// Incremento sugerido quando a última decisão foi ↑ subir: +1kg em carga
+// por lado pequena ou carga leve (isolador); +2,5kg nos demais. É só sugestão.
+function incrementoSugerido(ex, base) {
+  if (!base || base.decision !== "up" || base.loadKg == null) return 0;
+  if ((base.perSide && base.loadKg <= 20) || base.loadKg <= 15) return 1;
+  return 2.5;
+}
+function fmtKgCurto(v) {
+  return String(Math.round(v * 10) / 10).replace(".", ",");
+}
 function repsDoForm() {
-  return Array.from($("#f-reps").querySelectorAll("input"))
+  return Array.from($("#f-reps").querySelectorAll("input.rep-input"))
     .map((i) => (i.value === "" ? null : Number(i.value)));
 }
 function atualizarSugestaoForm() {
@@ -1002,7 +1109,13 @@ function abrirForm(exerciseId, sessionId) {
   // Nova sessão: pré-preenche com a última sessão realizada (carga, c/PC e reps),
   // para ele só ajustar o que mudou. Editando: usa os valores da própria sessão.
   const base = sessao || ultimaRealizada(exerciseId);
-  $("#f-carga").value = base && base.loadKg != null ? base.loadKg : "";
+  ultimaBaseForm = ultimaRealizada(exerciseId);
+  const inc = sessao ? 0 : incrementoSugerido(ex, ultimaBaseForm);
+  $("#f-carga").value = base && base.loadKg != null ? Math.round((base.loadKg + inc) * 10) / 10 : "";
+  $("#f-incremento-hint").textContent = inc
+    ? "Sugestão: +" + fmtKgCurto(inc) + "kg (última decisão ↑ subir) — ajuste se quiser."
+    : "";
+  $("#f-igual-ultima").hidden = !ultimaBaseForm;
   porLadoSelecionado = base ? !!base.perSide : ex.perSide;
   pcSelecionado = base ? !!base.bodyweight : false;
   pintarToggles();
@@ -1017,7 +1130,10 @@ function abrirForm(exerciseId, sessionId) {
   $("#f-obs").value = sessao && sessao.note ? sessao.note : "";
   $("#f-apagar").hidden = !sessao;
   const qtd = base && base.reps && base.reps.length ? base.reps.length : ex.targetSets;
-  montarReps(qtd, base ? base.reps : null);
+  const valoresIniciais = inc
+    ? Array.from({ length: qtd }, () => ex.repMin)
+    : (base ? base.reps : null);
+  montarReps(qtd, valoresIniciais, referenciasForm());
   atualizarSugestaoForm();
   $("#sheet-backdrop").hidden = false;
   document.body.style.overflow = "hidden";
@@ -1033,14 +1149,31 @@ $("#sheet-cancelar").addEventListener("click", fecharForm);
 $("#sheet-backdrop").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) fecharForm();
 });
+$("#f-igual-ultima").addEventListener("click", () => {
+  const base = ultimaBaseForm;
+  if (!base) return;
+  $("#f-carga").value = base.loadKg != null ? base.loadKg : "";
+  porLadoSelecionado = !!base.perSide;
+  pcSelecionado = !!base.bodyweight;
+  pintarToggles();
+  naoRealizadoSelecionado = false;
+  pintarRealizado();
+  decisaoSelecionada = "";
+  pintarDecisao();
+  $("#f-incremento-hint").textContent = "";
+  const qtd = base.reps && base.reps.length ? base.reps.length : 3;
+  montarReps(qtd, base.reps, referenciasForm());
+  atualizarSugestaoForm();
+  mostrarToast("Preenchido igual à última sessão — é só salvar.");
+});
 $("#f-add-serie").addEventListener("click", () => {
   const valores = repsDoForm();
-  if (valores.length < 8) montarReps(valores.length + 1, valores);
+  if (valores.length < 8) montarReps(valores.length + 1, valores, referenciasForm());
   atualizarSugestaoForm();
 });
 $("#f-rem-serie").addEventListener("click", () => {
   const valores = repsDoForm();
-  if (valores.length > 1) montarReps(valores.length - 1, valores);
+  if (valores.length > 1) montarReps(valores.length - 1, valores, referenciasForm());
   atualizarSugestaoForm();
 });
 
@@ -1079,8 +1212,22 @@ $("#form-sessao").addEventListener("submit", (e) => {
       { id: novoId, sessionNumber: proximoNumero(ex.id), rawText: null }, dados));
   }
   if (!saveState()) { mostrarToast("Não consegui salvar neste aparelho."); return; }
+  const eraNovo = !editando.sessionId;
   fecharForm();
+  // Facilidade: cronômetro de descanso começa ao salvar; tela rola até o
+  // próximo exercício pendente do dia e o destaca.
+  if (eraNovo && !naoRealizado) iniciarTimer(ex.id);
+  const doDia = state.exercises.filter((e) => e.dayKey === ex.dayKey)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const proximo = diaSelecionado === diaHojeKey() ? proximoPendenteApos(doDia, ex.id) : null;
+  destaqueProximoId = proximo ? Number(proximo.id) : null;
   render();
+  if (proximo) {
+    const el = document.querySelector("[data-exercicio-id=\"" + proximo.id + "\"]");
+    if (el && typeof el.scrollIntoView === "function") {
+      setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+    }
+  }
 });
 
 $("#f-apagar").addEventListener("click", () => {
