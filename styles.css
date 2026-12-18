@@ -733,3 +733,27 @@ button.stats-item{display:block; width:100%; text-align:left; font:inherit; colo
 .pq-deltas{font-size:12.5px}
 #evolucao-conteudo .ultima{font-size:13.5px; margin:6px 0 2px}
 #busca-carga{width:100%; min-height:44px; padding:8px 10px; font-size:15px; font-family:inherit; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:12px; margin-top:4px}
+
+/* v19: resumo da semana na Home; Progresso com gráficos e decisões */
+#view-home .resumo-semana{padding:9px 11px}
+#view-home .grupo-titulo{margin:12px 2px 6px}
+.grupos-prog{display:flex; flex-direction:column; gap:5px; margin-top:4px}
+.grupo-prog{display:grid; grid-template-columns:104px 1fr 58px; align-items:center; gap:8px; font-size:13px}
+.grupo-prog-nome{font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.grupo-prog-trilha{position:relative; height:14px; background:var(--surface2); border-radius:7px; overflow:hidden}
+.grupo-prog-zero{position:absolute; left:50%; top:0; bottom:0; width:1px; background:var(--muted); opacity:.55}
+.grupo-prog-barra{position:absolute; top:2px; bottom:2px; border-radius:5px}
+.grupo-prog-barra.pos{background:var(--accent); border:1px solid var(--accent-ink)}
+.grupo-prog-barra.neg{background:var(--coral)}
+.grupo-prog-valor{font-weight:800; text-align:right; font-size:13px}
+.grupo-prog-valor.pos{color:var(--accent-ink)}
+.grupo-prog-valor.neg{color:var(--coral)}
+.decisoes-card{padding:8px 11px}
+.decisoes-card .home-prog-titulo{margin-top:10px}
+.decisoes-card .home-prog-titulo:first-child{margin-top:2px}
+.decisao-item{display:block; width:100%; text-align:left; background:none; border:none; border-top:1px solid var(--border); padding:7px 0; font:inherit; color:var(--text); cursor:pointer}
+.decisao-item:first-of-type{border-top:none}
+.decisao-topo{display:flex; align-items:center; justify-content:space-between; gap:8px}
+.decisao-nome{font-weight:700; font-size:15px}
+.decisao-detalhe{display:block; color:var(--muted); font-size:13px; margin-top:2px}
+.decisoes-vazio{margin:2px 0 4px; font-size:13.5px}

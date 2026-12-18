@@ -563,19 +563,41 @@ function renderHome() {
       (concluido ? "Ver treino de hoje" : resolvidos ? "Continuar treino" : "Abrir treino de hoje") + "</button></div>";
   }
 
-  // Progresso da semana.
+  // Resumo da semana (completo, vindo das Estatísticas): séries, treinos
+  // feitos/previstos, sequência, destaque de progresso e decisões da semana.
   const sessoesSemana = sessoesDaSemanaPrograma(semanaAtual);
   const seriesSemana = sessoesSemana.reduce((acc, s) => acc + volumeSessao(s), 0);
   const treinosSemana = new Set(sessoesSemana.map((s) => {
     const d = dataEfetivaSessao(s);
     return d ? d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() : "";
   })).size;
-  html += "<h3 class=\"grupo-titulo\">Sua semana</h3>" +
-    "<div class=\"stats-grid home-stats\">" +
-    "<div class=\"card stat\"><strong>" + seriesSemana + "</strong><span>séries na S" + semanaAtual + "</span></div>" +
-    "<div class=\"card stat\"><strong>" + treinosSemana + "</strong><span>treinos feitos</span></div>" +
-    "<div class=\"card stat\"><strong>" + seqSemanas + "</strong><span>semanas seguidas</span></div>" +
-    "</div>";
+  const treinosPrevistos = DIAS.filter((d) => !ehDescanso(d.key)).length;
+  const canonicosHome = exerciciosCanonicos();
+  const destaqueHome = itensProgressoQuantitativo(canonicosHome)
+    .filter((i) => i.classe === "progredindo")
+    .sort((a, b) => b.dRMpct - a.dRMpct)[0] || null;
+  const mapaHome = mapaCanonico();
+  const contDecSemana = { up: 0, keep: 0, down: 0, F: 0 };
+  for (const s of sessoesRealizadas().filter((x) => semanaSessao(x) === semanaAtual)) {
+    const d = decisaoEfetiva(s, mapaHome);
+    if (d && contDecSemana[d] != null) contDecSemana[d]++;
+  }
+  html += "<h3 class=\"grupo-titulo\">Resumo da semana</h3><div class=\"card resumo-semana\">" +
+    "<div class=\"resumo-semana-numeros\">" +
+    "<span><strong>" + seriesSemana + "</strong> séries na S" + semanaAtual + "</span>" +
+    "<span><strong>" + treinosSemana + "/" + treinosPrevistos + "</strong> treinos</span>" +
+    "<span><strong>" + seqSemanas + "</strong> " + (seqSemanas === 1 ? "semana seguida" : "semanas seguidas") + "</span></div>" +
+    (destaqueHome
+      ? "<p class=\"resumo-destaque\">Destaque: <button type=\"button\" class=\"link-ex\" data-ir-ex=\"" + destaqueHome.ex.id +
+        "\">" + esc(destaqueHome.ex.name) + "</button> · carga " + fmtDeltaNum(destaqueHome.dCarga, 1) + "kg · reps " +
+        fmtDeltaNum(destaqueHome.dReps, 1) + "/sessão · 1RM " + fmtDeltaNum(destaqueHome.dRMpct, 1) + "%</p>"
+      : "<p class=\"resumo-destaque\">Destaque: nenhum exercício progredindo agora — busque o topo da faixa para virar o jogo.</p>") +
+    "<div class=\"chips-decisoes resumo-decisoes\" aria-label=\"Decisões das sessões da semana\">" +
+    "<span class=\"selo up\">↑ subir · " + contDecSemana.up + "</span>" +
+    "<span class=\"selo keep\">= manter · " + contDecSemana.keep + "</span>" +
+    "<span class=\"selo down\">↓ reduzir · " + contDecSemana.down + "</span>" +
+    "<span class=\"selo F\">F falha · " + contDecSemana.F + "</span></div>" +
+    "<p class=\"muted grafico-nota\">Decisões desta semana (regra 2/2).</p></div>";
 
   // Prontos para subir (2/2) e topo 1/2.
   const canonicos = exerciciosCanonicos();
@@ -1458,23 +1480,185 @@ function chipProgressaoHtml(ex, conf) {
     "<span class=\"selo " + (conf === 2 ? "up" : "keep") + "\">" + (conf === 2 ? "↑ 2/2" : "= 1/2") + "</span> " +
     esc(ex.name) + (f ? " · " + esc(fmtSessao(f)) : "") + "</button>";
 }
+
+// ---------- Progresso geral e por grupo (1RM médio por semana) ----------
+// Melhor 1RM estimado do exercício numa semana do programa (sessões
+// realizadas com carga). É a base dos gráficos de progresso: como o volume
+// em séries tende a ficar igual, quem mostra evolução é o 1RM (carga+reps).
+function melhor1RMSemana(ex, semana) {
+  let melhor = null;
+  for (const s of sessoesDo(ex.id)) {
+    if (s.status === "skipped" || !s.reps || !s.reps.length || s.loadKg == null) continue;
+    if (semanaSessao(s) !== semana) continue;
+    const v = umRM(s);
+    if (v != null && (melhor == null || v > melhor)) melhor = v;
+  }
+  return melhor;
+}
+function progressoGeralSemanas(canonicos) {
+  // Por semana do programa: média, entre os exercícios com sessão realizada
+  // na semana, do melhor 1RM da semana de cada exercício.
+  const atual = semanaAtualPrograma();
+  const pontos = [];
+  for (let n = 1; n <= atual; n++) {
+    const valores = [];
+    for (const ex of canonicos) {
+      const v = melhor1RMSemana(ex, n);
+      if (v != null) valores.push(v);
+    }
+    if (valores.length) {
+      pontos.push({ semana: n, media: valores.reduce((a, v) => a + v, 0) / valores.length, n: valores.length });
+    }
+  }
+  return pontos;
+}
+function graficoProgressoGeral(canonicos) {
+  const pontos = progressoGeralSemanas(canonicos);
+  if (pontos.length < 2) {
+    return "<p class=\"vazio\">Registre sessões com carga em semanas diferentes para ver o progresso geral.</p>";
+  }
+  const primeira = pontos[0], ultima = pontos[pontos.length - 1];
+  const variacao = primeira.media > 0 ? (ultima.media - primeira.media) / primeira.media * 100 : 0;
+  const W = 340, H = 150, X0 = 38, X1 = W - 8, Y0 = 16, Y1 = H - 24;
+  let vMin = Math.min(...pontos.map((p) => p.media)), vMax = Math.max(...pontos.map((p) => p.media));
+  const folga = ((vMax - vMin) || 1) * 0.15;
+  vMin -= folga; vMax += folga;
+  const px = (i) => X0 + (i / (pontos.length - 1)) * (X1 - X0);
+  const py = (v) => Y1 - ((v - vMin) / (vMax - vMin)) * (Y1 - Y0);
+  const linha = pontos.map((p, i) => px(i).toFixed(1) + "," + py(p.media).toFixed(1)).join(" ");
+  const passo = pontos.length <= 8 ? 1 : Math.ceil(pontos.length / 8);
+  const rotulos = pontos.map((p, i) => {
+    if (i % passo !== 0 && i !== pontos.length - 1) return "";
+    return "<text x=\"" + px(i).toFixed(1) + "\" y=\"" + (H - 8) + "\" text-anchor=\"middle\" class=\"grafico-rotulo\">S" + p.semana + "</text>";
+  }).join("");
+  const hits = pontos.map((p, i) =>
+    "<circle cx=\"" + px(i).toFixed(1) + "\" cy=\"" + py(p.media).toFixed(1) + "\" r=\"2.4\" class=\"ponto-dia\"/>" +
+    "<circle cx=\"" + px(i).toFixed(1) + "\" cy=\"" + py(p.media).toFixed(1) + "\" r=\"10\" class=\"ponto-hit\" data-info=\"" +
+    esc("Semana " + p.semana + " · 1RM médio " + fmtKg(p.media) + " · " + p.n + (p.n === 1 ? " exercício" : " exercícios")) +
+    "\" data-x=\"" + (px(i) / W * 100).toFixed(1) + "\" data-y=\"" + (py(p.media) / H * 100).toFixed(1) + "\"/>").join("");
+  return "<div class=\"grafico-wrap\"><svg class=\"grafico grafico-compacto\" viewBox=\"0 0 " + W + " " + H +
+    "\" aria-label=\"Progresso geral: 1RM médio estimado por semana do programa\">" +
+    gradeEixos(W, H, X0, X1, Y0, Y1, vMin, vMax, (v) => fmtKgCurto(v)) +
+    "<polyline points=\"" + linha + "\" fill=\"none\" class=\"linha-media7\"/>" + hits +
+    "<circle cx=\"" + px(pontos.length - 1).toFixed(1) + "\" cy=\"" + py(ultima.media).toFixed(1) + "\" r=\"3.5\" class=\"ponto-peso\"/>" +
+    rotulos + "</svg>" +
+    "<div class=\"grafico-tooltip\" id=\"prog-geral-tooltip\" hidden></div></div>" +
+    "<p class=\"muted grafico-nota\">1RM médio dos exercícios treinados em cada semana. Da S" + primeira.semana +
+    " à S" + ultima.semana + ": <strong class=\"prog-variacao\" data-variacao=\"" + variacao.toFixed(1) + "\">" +
+    fmtDeltaNum(variacao, 1) + "%</strong> (" + fmtKg(primeira.media) + " → " + fmtKg(ultima.media) + ")." +
+    (ultima.semana === semanaAtualPrograma() && ultima.n < primeira.n
+      ? " A semana atual ainda está parcial (" + ultima.n + (ultima.n === 1 ? " exercício" : " exercícios") + "), então compare com cautela."
+      : "") +
+    " Toque num ponto.</p>";
+}
+function progressoPorGrupo(canonicos) {
+  // Variação % do 1RM médio de cada grupo: últimas 3 semanas do programa
+  // vs. 3 anteriores. Só exercícios com 1RM nos dois períodos entram, para
+  // a comparação ser justa.
+  const atual = semanaAtualPrograma();
+  const recentes = [atual - 2, atual - 1, atual];
+  const anteriores = [atual - 5, atual - 4, atual - 3];
+  const mediaPeriodo = (ex, semanas) => {
+    const valores = semanas.map((n) => melhor1RMSemana(ex, n)).filter((v) => v != null);
+    return valores.length ? valores.reduce((a, v) => a + v, 0) / valores.length : null;
+  };
+  const porGrupo = new Map();
+  for (const ex of canonicos) {
+    const rec = mediaPeriodo(ex, recentes);
+    const ant = mediaPeriodo(ex, anteriores);
+    if (rec == null || ant == null || ant <= 0) continue;
+    if (!porGrupo.has(ex.groupName)) porGrupo.set(ex.groupName, []);
+    porGrupo.get(ex.groupName).push((rec - ant) / ant * 100);
+  }
+  return Array.from(porGrupo.entries())
+    .map(([grupo, vars]) => ({ grupo, variacao: vars.reduce((a, v) => a + v, 0) / vars.length, n: vars.length }))
+    .sort((a, b) => b.variacao - a.variacao);
+}
+function graficoProgressoPorGrupo(canonicos) {
+  const grupos = progressoPorGrupo(canonicos);
+  if (!grupos.length) {
+    return "<p class=\"vazio\">Treine nas próximas semanas para comparar o progresso por grupo (últimas 3 semanas vs. 3 anteriores).</p>";
+  }
+  const maxAbs = Math.max(...grupos.map((g) => Math.abs(g.variacao)), 1);
+  const linhas = grupos.map((g) => {
+    const largura = Math.max(2, Math.abs(g.variacao) / maxAbs * 50);
+    const positiva = g.variacao >= 0;
+    return "<div class=\"grupo-prog\" data-grupo=\"" + esc(g.grupo) + "\" data-variacao=\"" + g.variacao.toFixed(1) + "\">" +
+      "<span class=\"grupo-prog-nome\">" + esc(g.grupo) + "</span>" +
+      "<span class=\"grupo-prog-trilha\"><span class=\"grupo-prog-zero\"></span>" +
+      "<span class=\"grupo-prog-barra " + (positiva ? "pos" : "neg") + "\" style=\"" +
+      (positiva ? "left:50%;width:" + largura.toFixed(1) + "%" : "right:50%;width:" + largura.toFixed(1) + "%") + "\"></span></span>" +
+      "<span class=\"grupo-prog-valor " + (positiva ? "pos" : "neg") + "\">" + fmtDeltaNum(g.variacao, 1) + "%</span></div>";
+  }).join("");
+  return "<div class=\"grupos-prog\">" + linhas + "</div>" +
+    "<p class=\"muted grafico-nota\">Variação do 1RM médio: últimas 3 semanas do programa vs. 3 anteriores, por grupo muscular.</p>";
+}
+// Incremento para a carga sugerida (mesma lógica do registro, sem depender
+// do liga/desliga do aumento automático: aqui é só a sugestão para decidir).
+function incrementoPadrao(base) {
+  if (!base || base.loadKg == null) return 0;
+  const modo = state.settings.incrementMode;
+  if (modo === "1") return 1;
+  if (modo === "2.5") return 2.5;
+  if ((base.perSide && base.loadKg <= 20) || base.loadKg <= 15) return 1;
+  return 2.5;
+}
+function linhaDecisaoHtml(ex, detalhe, seloClasse, seloTxt) {
+  return "<button type=\"button\" class=\"decisao-item\" data-ir-ex=\"" + ex.id +
+    "\" aria-label=\"Ver " + esc(ex.name) + " na aba Treino\">" +
+    "<span class=\"decisao-topo\"><span class=\"decisao-nome\">" + esc(ex.name) + "</span>" +
+    "<span class=\"selo " + seloClasse + "\">" + seloTxt + "</span></span>" +
+    "<span class=\"decisao-detalhe\">" + detalhe + "</span></button>";
+}
+function cartaoDecisoesHtml(canonicos, prontos, topo1, itens) {
+  const atencao = itens.filter((i) => i.classe === "atencao");
+  let html = "<h4 class=\"grafico-subtitulo\">Decisões</h4><div class=\"card decisoes-card\">";
+  html += "<p class=\"home-prog-titulo\">Prontos para subir ↑</p>";
+  html += prontos.length ? prontos.map((ex) => {
+    const f = ultimaRealizada(ex.id);
+    const sugerida = f && f.loadKg != null ? f.loadKg + incrementoPadrao(f) : null;
+    const detalhe = f
+      ? rotuloSessao(f) + ": <strong>" + esc(fmtCarga(f)) + "</strong> · " + f.reps.join("/") +
+        (sugerida != null ? " → sugerido: <strong>" + fmtKg(sugerida) + (f.perSide ? " c" : "") + "</strong>" : "")
+      : "";
+    return linhaDecisaoHtml(ex, detalhe, "up", "↑ 2/2");
+  }).join("") : "<p class=\"vazio decisoes-vazio\">Ninguém confirmado 2/2 agora.</p>";
+  html += "<p class=\"home-prog-titulo\">Confirmar na próxima (= 1/2)</p>";
+  html += topo1.length ? topo1.map((ex) => {
+    const f = ultimaRealizada(ex.id);
+    const detalhe = f
+      ? rotuloSessao(f) + ": <strong>" + esc(fmtCarga(f)) + "</strong> · " + f.reps.join("/") +
+        " — repita o topo para subir na seguinte"
+      : "";
+    return linhaDecisaoHtml(ex, detalhe, "keep", "= 1/2");
+  }).join("") : "<p class=\"vazio decisoes-vazio\">Ninguém aguardando confirmação.</p>";
+  html += "<p class=\"home-prog-titulo\">Em atenção / parados</p>";
+  html += atencao.length ? atencao.slice(0, 5).map((i) => {
+    const detalhe = "carga <strong>" + fmtDeltaNum(i.dCarga, 1) + "kg</strong> · reps <strong>" +
+      fmtDeltaNum(i.dReps, 1) + "/sessão</strong> · 1RM <strong>" + fmtDeltaNum(i.dRMpct, 1) + "%</strong>" +
+      (i.travado ? " · mesma carga nas últimas 3 sessões" : "");
+    return linhaDecisaoHtml(i.ex, detalhe, "pq-aten", "Atenção");
+  }).join("") : "<p class=\"vazio decisoes-vazio\">Nenhum exercício em atenção.</p>";
+  return html + "</div>";
+}
 function secaoProgressoResumido(canonicos, prontos, topo1) {
   const itens = itensProgressoQuantitativo(canonicos);
   const prog = itens.filter((i) => i.classe === "progredindo");
   const aten = itens.filter((i) => i.classe === "atencao");
   const nE = itens.filter((i) => i.classe === "estavel").length;
   let html = "<h3 class=\"grupo-titulo\">Progresso</h3>" +
-    "<p class=\"muted grafico-nota\">Progredir é subir carga ou reps (o volume em séries tende a ficar igual). " +
-    "Últimas 3 sessões vs. 3 anteriores; mesma carga 3× entra em atenção.</p>" +
+    "<p class=\"muted grafico-nota\">Como o volume em séries tende a ficar igual, progresso é carga e repetições — " +
+    "medido pelo 1RM estimado (Epley). Últimas 3 sessões vs. 3 anteriores por exercício.</p>" +
+    "<h4 class=\"grafico-subtitulo\">Progresso geral</h4><div class=\"card stats-graficos\">" +
+    graficoProgressoGeral(canonicos) + "</div>" +
+    "<h4 class=\"grafico-subtitulo\">Progresso por grupo</h4><div class=\"card stats-graficos\">" +
+    graficoProgressoPorGrupo(canonicos) + "</div>" +
+    cartaoDecisoesHtml(canonicos, prontos, topo1, itens) +
+    "<h4 class=\"grafico-subtitulo\">Por exercício</h4>" +
     "<div class=\"chips-decisoes pq-resumo\" aria-label=\"Resumo do progresso quantitativo\">" +
     "<span class=\"selo pq-prog\">Progredindo · " + prog.length + "</span>" +
     "<span class=\"selo pq-est\">Estáveis · " + nE + "</span>" +
     "<span class=\"selo pq-aten\">Atenção · " + aten.length + "</span></div>";
-  if (prontos.length || topo1.length) {
-    html += "<div class=\"chips-prog\" aria-label=\"Prontos para subir e topo aguardando confirmação\">" +
-      prontos.map((ex) => chipProgressaoHtml(ex, 2)).join("") +
-      topo1.map((ex) => chipProgressaoHtml(ex, 1)).join("") + "</div>";
-  }
   if (!itens.length) {
     return html + "<div class=\"card\"><p class=\"vazio\">Registre 4+ sessões com carga num exercício para ver o progresso quantitativo.</p></div>";
   }
@@ -1514,39 +1698,7 @@ function renderProgresso() {
     "<div class=\"card kpi\"><strong>" + prontos.length + "</strong><span>prontos ↑</span></div>" +
     "</div>";
 
-  // Resumo da semana: séries, treinos, sequência, destaque e decisões da semana.
-  const sessoesSemana = sessoesDaSemanaPrograma(semanaAtual);
-  const seriesSemana = sessoesSemana.reduce((a, s) => a + volumeSessao(s), 0);
-  const treinosSemana = new Set(sessoesSemana.map((s) => {
-    const d = dataEfetivaSessao(s);
-    return d ? d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() : "";
-  })).size;
-  const seqSemanas = sequenciaSemanasTreinando();
-  const itensPQ = itensProgressoQuantitativo(canonicos);
-  const destaque = itensPQ.filter((i) => i.classe === "progredindo")
-    .sort((a, b) => b.dRMpct - a.dRMpct)[0] || null;
-  const contDecSemana = { up: 0, keep: 0, down: 0, F: 0 };
-  for (const s of realizadas.filter((x) => semanaSessao(x) === semanaAtual)) {
-    const d = decisaoEfetiva(s, mapa);
-    if (d && contDecSemana[d] != null) contDecSemana[d]++;
-  }
-  html += "<h3 class=\"grupo-titulo\">Resumo da semana</h3><div class=\"card resumo-semana\">" +
-    "<div class=\"resumo-semana-numeros\">" +
-    "<span><strong>" + seriesSemana + "</strong> séries na S" + semanaAtual + "</span>" +
-    "<span><strong>" + treinosSemana + "</strong> " + (treinosSemana === 1 ? "treino feito" : "treinos feitos") + "</span>" +
-    "<span><strong>" + seqSemanas + "</strong> " + (seqSemanas === 1 ? "semana seguida" : "semanas seguidas") + "</span></div>" +
-    (destaque
-      ? "<p class=\"resumo-destaque\">Destaque: <button type=\"button\" class=\"link-ex\" data-ir-ex=\"" + destaque.ex.id +
-        "\">" + esc(destaque.ex.name) + "</button> · carga " + fmtDeltaNum(destaque.dCarga, 1) + "kg · reps " +
-        fmtDeltaNum(destaque.dReps, 1) + "/sessão · 1RM " + fmtDeltaNum(destaque.dRMpct, 1) + "%</p>"
-      : "<p class=\"resumo-destaque\">Destaque: nenhum exercício progredindo agora — busque o topo da faixa para virar o jogo.</p>") +
-    "<div class=\"chips-decisoes resumo-decisoes\" aria-label=\"Decisões das sessões da semana\">" +
-    "<span class=\"selo up\">↑ subir · " + contDecSemana.up + "</span>" +
-    "<span class=\"selo keep\">= manter · " + contDecSemana.keep + "</span>" +
-    "<span class=\"selo down\">↓ reduzir · " + contDecSemana.down + "</span>" +
-    "<span class=\"selo F\">F falha · " + contDecSemana.F + "</span></div>" +
-    "<p class=\"muted grafico-nota\">Decisões desta semana (regra 2/2).</p></div>";
-
+  // O resumo da semana mora na Home; aqui, direto para o Progresso.
   html += secaoProgressoResumido(canonicos, prontos, topo1);
 
   // Gráficos compactos: volume (séries) por semana e por grupo.
@@ -1621,6 +1773,7 @@ function renderProgresso() {
   wrap.innerHTML = html;
   wrap.querySelectorAll("[data-ir-ex]").forEach((b) =>
     b.addEventListener("click", () => irParaExercicio(Number(b.dataset.irEx))));
+  ligarTooltipGrafico(wrap, "#prog-geral-tooltip");
   const btnVerTodos = wrap.querySelector("#pq-ver-todos");
   if (btnVerTodos) btnVerTodos.addEventListener("click", () => {
     pqExpandido = !pqExpandido;
