@@ -5,7 +5,7 @@
 
 const STORAGE_KEY = "treino-na-academia-v1";
 const BACKUP_APP = "treino-na-academia";
-const BACKUP_VERSION = 2;
+const BACKUP_VERSION = 3;
 const PROGRAM_START_DEFAULT = "2026-11-02"; // Semana 1 do programa do Thiago
 
 const DIAS = [
@@ -70,8 +70,25 @@ let diaSelecionado = diaInicial();
 let historicoAberto = new Set();
 let editando = null; // {exerciseId, sessionId|null}
 
+const SETTINGS_PADRAO = {
+  autoRest: true,        // cronômetro de descanso começa ao salvar a sessão
+  autoIncrease: true,    // pré-preenche o aumento de carga (só com topo 2/2)
+  incrementMode: "auto", // "auto" (2,5 ou 1 conforme a carga) | "2.5" | "1"
+  autoScrollNext: true,  // rola até o próximo exercício pendente ao salvar
+  timerAlerts: true      // som e vibração quando o descanso termina
+};
+function normalizarSettings(cfg) {
+  const c = cfg && typeof cfg === "object" ? cfg : {};
+  return {
+    autoRest: c.autoRest !== false,
+    autoIncrease: c.autoIncrease !== false,
+    incrementMode: ["auto", "2.5", "1"].includes(String(c.incrementMode)) ? String(c.incrementMode) : "auto",
+    autoScrollNext: c.autoScrollNext !== false,
+    timerAlerts: c.timerAlerts !== false
+  };
+}
 function estadoVazio() {
-  return { version: BACKUP_VERSION, exercises: seedExercises(), sessions: [], weights: [], weightGoalKg: null, programStart: PROGRAM_START_DEFAULT };
+  return { version: BACKUP_VERSION, exercises: seedExercises(), sessions: [], weights: [], weightGoalKg: null, programStart: PROGRAM_START_DEFAULT, settings: normalizarSettings(null) };
 }
 function dataValidaISO(iso) {
   if (!iso || typeof iso !== "string") return false;
@@ -88,6 +105,7 @@ function normalizarEstado(obj) {
     .map((w, i) => ({ id: w.id != null ? Number(w.id) : i + 1, date: w.date, kg: Number(w.kg), note: w.note || null }));
   obj.weightGoalKg = Number(obj.weightGoalKg) > 0 ? Number(obj.weightGoalKg) : null;
   obj.programStart = dataValidaISO(obj.programStart) ? obj.programStart : PROGRAM_START_DEFAULT;
+  obj.settings = normalizarSettings(obj.settings);
   // IDs sempre numéricos: backups de outras versões podem trazer IDs como texto,
   // o que quebrava buscas com === e fazia edições "não salvarem".
   obj.exercises.forEach((e, i) => {
@@ -261,12 +279,61 @@ function diasVinculadosTxt(ex) {
     .join(" · ");
 }
 
-// Regra do Thiago: topo da faixa em todas as séries ↑; abaixo do mínimo ↓; senão =.
+// Regra do Thiago (revisada): bater o topo da faixa em todas as séries UMA vez
+// não basta para subir — precisa confirmar em DUAS sessões seguidas no topo,
+// na mesma carga, para virar ↑. Abaixo do mínimo ↓; dentro da faixa =.
+function atingiuTopo(exercicio, sessao) {
+  return !!(sessao && sessao.reps && sessao.reps.length && sessao.status !== "skipped" &&
+    sessao.reps.every((r) => Number(r) >= exercicio.repMax));
+}
+function abaixoDoMinimo(exercicio, sessao) {
+  return !!(sessao && sessao.reps && sessao.reps.length &&
+    sessao.reps.some((r) => Number(r) < exercicio.repMin));
+}
+function mesmaCarga(a, b) {
+  if (!a || !b) return false;
+  const la = a.loadKg == null ? null : Number(a.loadKg);
+  const lb = b.loadKg == null ? null : Number(b.loadKg);
+  return la === lb && !!a.perSide === !!b.perSide && !!a.bodyweight === !!b.bodyweight;
+}
+// Estado de progressão de uma sessão candidata (nova, em edição ou já gravada):
+// confirmacao 2 = topo confirmado (↑); 1 = topo aguardando confirmação (=);
+// 0 = sem topo. A sessão anterior considerada é a realizada imediatamente
+// anterior no histórico unificado (todos os dias do mesmo exercício).
+function estadoProgressao(exercicio, candidata) {
+  if (!candidata || !candidata.reps || !candidata.reps.length || candidata.status === "skipped") {
+    return { decisao: null, confirmacao: 0 };
+  }
+  if (abaixoDoMinimo(exercicio, candidata)) return { decisao: "down", confirmacao: 0 };
+  if (!atingiuTopo(exercicio, candidata)) return { decisao: "keep", confirmacao: 0 };
+  const realizadas = sessoesDo(exercicio.id)
+    .filter((x) => x.status !== "skipped" && x.reps && x.reps.length);
+  let anterior = null;
+  if (candidata.id != null) {
+    const i = realizadas.findIndex((x) => Number(x.id) === Number(candidata.id));
+    anterior = i > 0 ? realizadas[i - 1] : (i === 0 ? null : realizadas[realizadas.length - 1] || null);
+    if (i < 0) anterior = realizadas[realizadas.length - 1] || null;
+  } else {
+    anterior = realizadas[realizadas.length - 1] || null;
+  }
+  if (anterior && atingiuTopo(exercicio, anterior) && mesmaCarga(anterior, candidata)) {
+    return { decisao: "up", confirmacao: 2 };
+  }
+  return { decisao: "keep", confirmacao: 1 };
+}
 function sugestao(exercicio, sessao) {
-  if (!sessao || !sessao.reps || !sessao.reps.length || sessao.status === "skipped") return null;
-  if (sessao.reps.every((r) => r >= exercicio.repMax)) return "up";
-  if (sessao.reps.some((r) => r < exercicio.repMin)) return "down";
-  return "keep";
+  return estadoProgressao(exercicio, sessao).decisao;
+}
+// Confirmação atual do exercício (para card/estatísticas/incremento):
+// 2 se as duas últimas sessões realizadas bateram o topo na mesma carga.
+function confirmacaoAtual(exercicio) {
+  const feita = ultimaRealizada(exercicio.id);
+  return feita ? estadoProgressao(exercicio, feita).confirmacao : 0;
+}
+function txtConfirmacao(conf) {
+  if (conf === 2) return "topo confirmado 2/2";
+  if (conf === 1) return "topo 1/2 — confirme na próxima para subir";
+  return "";
 }
 const DECISAO_TXT = {
   up: "↑ Subir carga", keep: "= Manter carga", down: "↓ Reduzir carga",
@@ -585,11 +652,14 @@ function renderExercicios() {
     const listaEx = sessoesDo(ex.id);
     const ultima = listaEx.length ? listaEx[listaEx.length - 1] : null;
     const feita = ultimaRealizada(ex.id);
-    const sug = sugestao(ex, feita);
-    const selo = sug ? "<span class=\"selo " + sug + "\">" + DECISAO_TXT[sug].split(" ")[0] + "</span>" : "";
+    const prog = feita ? estadoProgressao(ex, feita) : { decisao: null, confirmacao: 0 };
+    const sug = prog.decisao;
+    const seloTxt = sug === "up" ? "↑ 2/2" : (prog.confirmacao === 1 ? "= 1/2" : (sug ? DECISAO_TXT[sug].split(" ")[0] : ""));
+    const selo = sug ? "<span class=\"selo " + sug + "\">" + seloTxt + "</span>" : "";
     const sugTxt = sug
       ? "Sugestão pela sua regra: <strong>" + DECISAO_TXT[sug] + "</strong>" +
-        (sug === "up" ? " — só com técnica e amplitude mantidas." : ".")
+        (sug === "up" ? " — topo confirmado 2/2; só com técnica e amplitude mantidas."
+          : prog.confirmacao === 1 ? " — topo 1/2: confirme na próxima sessão para subir." : ".")
       : "Sem sessão realizada para sugerir progressão.";
     const vinculados = exerciciosVinculados(ex);
     const vinculoTxt = vinculados.length > 1
@@ -910,26 +980,31 @@ function renderProgresso() {
     html += "</div>";
   }
 
-  const grupos = { up: [], keep: [], down: [], sem: [] };
+  const grupos = { up: [], confirmar: [], keep: [], down: [], sem: [] };
   for (const ex of canonicos.slice().sort((a, b) => a.sortOrder - b.sortOrder)) {
     const feita = ultimaRealizada(ex.id);
-    const sug = sugestao(ex, feita);
-    grupos[sug || "sem"].push({ ex, feita });
+    const prog = feita ? estadoProgressao(ex, feita) : { decisao: null, confirmacao: 0 };
+    const chave = prog.decisao === "up" ? "up"
+      : prog.confirmacao === 1 ? "confirmar"
+      : (prog.decisao || "sem");
+    grupos[chave].push({ ex, feita, prog });
   }
   function secao(titulo, itens, vazio) {
     let html = "<h3 class=\"grupo-titulo\">" + titulo + " (" + itens.length + ")</h3>";
     if (!itens.length) return html + "<div class=\"card\"><p class=\"vazio\">" + vazio + "</p></div>";
-    for (const { ex, feita } of itens) {
+    for (const { ex, feita, prog } of itens) {
+      const confTxt = prog && prog.confirmacao ? " · " + txtConfirmacao(prog.confirmacao) : "";
       html += "<article class=\"card progresso-item\" data-ir=\"" + ex.dayKey + "\">" +
         "<div class=\"ex-cabecalho\"><div><h3 class=\"ex-nome\">" + esc(ex.name) + "</h3>" +
         "<div class=\"ex-meta\">" + diasVinculadosTxt(ex) + " · " + esc(ex.groupName) + " · " +
-        ex.targetSets + "x" + ex.repMin + "-" + ex.repMax + "</div></div></div>" +
+        ex.targetSets + "x" + ex.repMin + "-" + ex.repMax + confTxt + "</div></div></div>" +
         "<p class=\"ultima\">" + (feita ? rotuloSessao(feita) + ": <strong>" + esc(fmtSessao(feita)) + "</strong>" : "Sem sessão realizada") + "</p></article>";
     }
     return html;
   }
   html +=
-    secao("↑ Prontos para subir", grupos.up, "Nenhum exercício no topo da faixa em todas as séries.") +
+    secao("↑ Prontos para subir (topo 2/2)", grupos.up, "Nenhum exercício com o topo confirmado em duas sessões seguidas.") +
+    secao("Topo 1/2 — confirmar na próxima", grupos.confirmar, "Nenhum exercício aguardando confirmação do topo.") +
     secao("↓ Reduzir carga", grupos.down, "Nenhum exercício abaixo do mínimo da faixa.") +
     secao("= Manter carga", grupos.keep, "Nenhum exercício dentro da faixa.") +
     secao("Sem registro", grupos.sem, "Todos os exercícios já têm registro.");
@@ -963,7 +1038,43 @@ function renderProgresso() {
   });
 }
 
+function renderConfiguracoes() {
+  const cfg = state.settings;
+  document.querySelectorAll("[data-setting]").forEach((b) => {
+    const ligada = !!cfg[b.dataset.setting];
+    b.classList.toggle("ativa", ligada);
+    b.setAttribute("aria-checked", ligada ? "true" : "false");
+    b.setAttribute("aria-label", b.dataset.rotulo + ": " + (ligada ? "ligado" : "desligado"));
+  });
+  document.querySelectorAll("[data-incremento]").forEach((b) => {
+    const ativa = b.dataset.incremento === cfg.incrementMode;
+    b.classList.toggle("ativa", ativa);
+    b.setAttribute("aria-pressed", ativa ? "true" : "false");
+  });
+  const linhaInc = $("#cfg-incremento-linha");
+  if (linhaInc) linhaInc.classList.toggle("cfg-desativado", !cfg.autoIncrease);
+}
+document.querySelectorAll("[data-setting]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const chave = b.dataset.setting;
+    state.settings[chave] = !state.settings[chave];
+    if (saveState()) {
+      renderConfiguracoes();
+      mostrarToast(b.dataset.rotulo + ": " + (state.settings[chave] ? "ligado" : "desligado"));
+    } else {
+      state.settings[chave] = !state.settings[chave];
+      mostrarToast("Não consegui salvar neste aparelho.");
+    }
+  }));
+document.querySelectorAll("[data-incremento]").forEach((b) =>
+  b.addEventListener("click", () => {
+    state.settings.incrementMode = b.dataset.incremento;
+    if (saveState()) renderConfiguracoes();
+    else mostrarToast("Não consegui salvar neste aparelho.");
+  }));
+
 function renderDados() {
+  renderConfiguracoes();
   $("#dados-resumo").innerHTML =
     "<strong>" + state.exercises.length + " exercícios</strong> · <strong>" +
     state.sessions.length + " sessões</strong> · <strong>" + state.weights.length +
@@ -1025,10 +1136,16 @@ function montarReps(quantidade, valores, referencias) {
 function referenciasForm() {
   return ultimaBaseForm && ultimaBaseForm.reps ? ultimaBaseForm.reps : null;
 }
-// Incremento sugerido quando a última decisão foi ↑ subir: +1kg em carga
-// por lado pequena ou carga leve (isolador); +2,5kg nos demais. É só sugestão.
+// Incremento sugerido: só dispara com o topo CONFIRMADO (2/2) e com o
+// aumento automático ligado nas Configurações. Modo "auto": +1kg em carga
+// por lado pequena ou carga leve (isolador); +2,5kg nos demais.
 function incrementoSugerido(ex, base) {
-  if (!base || base.decision !== "up" || base.loadKg == null) return 0;
+  if (!base || base.loadKg == null) return 0;
+  if (!state.settings.autoIncrease) return 0;
+  if (confirmacaoAtual(ex) !== 2) return 0;
+  const modo = state.settings.incrementMode;
+  if (modo === "1") return 1;
+  if (modo === "2.5") return 2.5;
   if ((base.perSide && base.loadKg <= 20) || base.loadKg <= 15) return 1;
   return 2.5;
 }
@@ -1039,14 +1156,27 @@ function repsDoForm() {
   return Array.from($("#f-reps").querySelectorAll("input.rep-input"))
     .map((i) => (i.value === "" ? null : Number(i.value)));
 }
+function candidataDoForm() {
+  const cargaRaw = $("#f-carga").value.replace(",", ".");
+  return {
+    id: editando && editando.sessionId ? editando.sessionId : null,
+    reps: repsDoForm().filter((r) => r != null),
+    loadKg: pcSelecionado || cargaRaw === "" ? null : Number(cargaRaw),
+    perSide: porLadoSelecionado,
+    bodyweight: pcSelecionado,
+    status: "done"
+  };
+}
 function atualizarSugestaoForm() {
   if (!editando) return;
   const ex = exercicioPorId(editando.exerciseId);
-  const reps = repsDoForm().filter((r) => r != null);
-  const sug = reps.length ? sugestao(ex, { reps, status: "done" }) : null;
+  const candidata = candidataDoForm();
+  const prog = candidata.reps.length ? estadoProgressao(ex, candidata) : { decisao: null, confirmacao: 0 };
+  const sug = prog.decisao;
   $("#f-sugestao").textContent = sug
     ? "Pela sua regra (" + ex.repMin + "-" + ex.repMax + "): " + DECISAO_TXT[sug] +
-      (sug === "up" ? " — só com técnica e amplitude mantidas." : ".")
+      (sug === "up" ? " — topo confirmado 2/2; só com técnica e amplitude mantidas."
+        : prog.confirmacao === 1 ? " — topo 1/2: confirme na próxima sessão para subir." : ".")
     : "";
 }
 
@@ -1113,8 +1243,10 @@ function abrirForm(exerciseId, sessionId) {
   const inc = sessao ? 0 : incrementoSugerido(ex, ultimaBaseForm);
   $("#f-carga").value = base && base.loadKg != null ? Math.round((base.loadKg + inc) * 10) / 10 : "";
   $("#f-incremento-hint").textContent = inc
-    ? "Sugestão: +" + fmtKgCurto(inc) + "kg (última decisão ↑ subir) — ajuste se quiser."
-    : "";
+    ? "Sugestão: +" + fmtKgCurto(inc) + "kg (topo confirmado 2/2) — ajuste se quiser."
+    : (!sessao && ultimaBaseForm && confirmacaoAtual(ex) === 1
+      ? "Topo 1/2 — repita o topo nesta sessão para subir na próxima."
+      : "");
   $("#f-igual-ultima").hidden = !ultimaBaseForm;
   porLadoSelecionado = base ? !!base.perSide : ex.perSide;
   pcSelecionado = base ? !!base.bodyweight : false;
@@ -1188,7 +1320,12 @@ $("#form-sessao").addEventListener("submit", (e) => {
   const cargaRaw = $("#f-carga").value.replace(",", ".");
   const carga = pc || naoRealizado || cargaRaw === "" ? null : Number(cargaRaw);
   let decisao = naoRealizado ? "X" : (decisaoSel || null);
-  if (!decisao && reps.length) decisao = sugestao(ex, { reps, status: "done" });
+  if (!decisao && reps.length) {
+    decisao = estadoProgressao(ex, {
+      id: editando.sessionId || null, reps, loadKg: carga,
+      perSide: porLadoSelecionado, bodyweight: pc, status: "done"
+    }).decisao;
+  }
   if (pc && !decisao) decisao = "PC";
 
   const dados = {
@@ -1216,13 +1353,13 @@ $("#form-sessao").addEventListener("submit", (e) => {
   fecharForm();
   // Facilidade: cronômetro de descanso começa ao salvar; tela rola até o
   // próximo exercício pendente do dia e o destaca.
-  if (eraNovo && !naoRealizado) iniciarTimer(ex.id);
+  if (eraNovo && !naoRealizado && state.settings.autoRest) iniciarTimer(ex.id);
   const doDia = state.exercises.filter((e) => e.dayKey === ex.dayKey)
     .sort((a, b) => a.sortOrder - b.sortOrder);
   const proximo = diaSelecionado === diaHojeKey() ? proximoPendenteApos(doDia, ex.id) : null;
   destaqueProximoId = proximo ? Number(proximo.id) : null;
   render();
-  if (proximo) {
+  if (proximo && state.settings.autoScrollNext) {
     const el = document.querySelector("[data-exercicio-id=\"" + proximo.id + "\"]");
     if (el && typeof el.scrollIntoView === "function") {
       setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
@@ -1443,6 +1580,7 @@ function iniciarTimer(exerciseId) {
       clearInterval(timer.intervalo);
       timer.restante = 0;
       pintarTimer();
+      if (!state.settings.timerAlerts) return;
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1473,7 +1611,8 @@ function montarBackup() {
     sessions: state.sessions,
     weights: state.weights,
     weightGoalKg: state.weightGoalKg,
-    programStart: state.programStart
+    programStart: state.programStart,
+    settings: state.settings
   };
 }
 function validarBackup(obj) {
@@ -1519,7 +1658,7 @@ $("#input-importar").addEventListener("change", async (e) => {
       " sessões e " + obj.weights.length + " registros de peso?\n\nIsso substitui os dados atuais deste aparelho (" +
       state.sessions.length + " sessões).");
     if (!ok) return;
-    state = { version: BACKUP_VERSION, exercises: obj.exercises, sessions: obj.sessions, weights: obj.weights, weightGoalKg: obj.weightGoalKg, programStart: obj.programStart };
+    state = { version: BACKUP_VERSION, exercises: obj.exercises, sessions: obj.sessions, weights: obj.weights, weightGoalKg: obj.weightGoalKg, programStart: obj.programStart, settings: obj.settings };
     saveState();
     render();
     $("#dados-msg").textContent = "Backup importado: " + obj.sessions.length + " sessões neste aparelho.";

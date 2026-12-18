@@ -383,3 +383,24 @@ form label input[type="text"],form label select{margin-top:7px}
 .barra-atual{stroke-width:1}
 #pesos-previa:empty{display:none}
 #pesos-previa{margin-top:10px}
+
+/* Configurações: interruptores liga/desliga */
+.cfg-lista{display:flex; flex-direction:column}
+.cfg-item{display:flex; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid var(--border)}
+.cfg-item:last-child{border-bottom:0; padding-bottom:2px}
+.cfg-item:first-child{padding-top:4px}
+.cfg-texto{flex:1; min-width:0}
+.cfg-texto strong{display:block; font-size:15px}
+.cfg-texto span{display:block; color:var(--muted); font-size:13px; line-height:1.4; margin-top:2px}
+.cfg-switch{flex:0 0 auto; width:56px; height:34px; min-height:34px; border-radius:999px; border:1px solid var(--border);
+  background:var(--surface2); position:relative; cursor:pointer; padding:0; transition:background .15s}
+.cfg-switch::after{content:""; position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%;
+  background:var(--surface); border:1px solid var(--border); transition:left .15s}
+.cfg-switch.ativa{background:var(--accent); border-color:var(--accent)}
+.cfg-switch.ativa::after{left:25px; background:var(--on-accent); border-color:transparent}
+.cfg-sub{padding-left:14px}
+.cfg-desativado{opacity:.45}
+.cfg-segmentos{display:flex; gap:6px; flex:0 0 auto}
+.cfg-seg{min-height:44px; padding:8px 12px; border-radius:12px; border:1px solid var(--border);
+  background:var(--surface); color:var(--text); font-weight:700; font-size:13px; cursor:pointer}
+.cfg-seg.ativa{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
