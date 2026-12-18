@@ -720,7 +720,7 @@ function cartaoExercicio(ex, proximoId) {
     html += "<div class=\"historico\"><h4>Histórico</h4>" + sparkline(ex);
     if (!lista.length) html += "<p class=\"vazio\">Nenhuma sessão ainda.</p>";
     for (const s of lista) {
-      html += "<div class=\"hist-item\"><div><strong>" + rotuloSessao(s) + "</strong> · " + esc(fmtSessao(s)) +
+      html += "<div class=\"hist-item\"><div><strong>" + rotuloSessao(s) + "</strong> · <span class=\"hist-carga\">" + esc(fmtSessao(s)) + "</span>" +
         (s.date ? " <span class=\"muted\">" + fmtData(s.date) + "</span>" : "") +
         (s.note ? "<span class=\"obs\">" + esc(s.note) + "</span>" : "") +
         (s.rawText ? "<span class=\"obs\">Original: " + esc(s.rawText) + "</span>" : "") +
@@ -761,7 +761,9 @@ function renderExercicios() {
       "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/></svg>" +
       "<h3>Dia de descanso</h3>" +
       "<p>Recuperação também é treino. Próximo: <strong>" + prox.nome + " · " + esc(prox.treino) + "</strong>.</p>" +
-      "<button type=\"button\" class=\"btn btn-primario btn-grande\" data-ver-proximo=\"" + prox.key + "\">Ver treino de " + prox.nome.toLowerCase() + "</button></div>" +
+      "<button type=\"button\" class=\"btn btn-primario btn-grande\" data-ver-proximo=\"" + prox.key + "\">Ver treino de " + prox.nome.toLowerCase() + "</button>" +
+      "<p class=\"descanso-treinar\">Quer treinar hoje mesmo assim? Toque em Adicionar exercício no final ou em Editar dia.</p>" +
+      "<button type=\"button\" class=\"btn btn-grande btn-add-ex\" data-ex-adicionar>+ Adicionar exercício</button></div>" +
       "<h3 class=\"grupo-titulo\">Próximo treino — " + prox.nome.toLowerCase() + "</h3>" +
       listaExerciciosHtml(exerciciosProx, null) +
       "<button type=\"button\" class=\"btn btn-grande btn-add-ex\" data-ex-adicionar>+ Adicionar exercício em " + prox.nome.toLowerCase() + "</button>";
@@ -780,7 +782,7 @@ function renderExercicios() {
       html += "<div class=\"progresso-dia\"><div class=\"progresso-dia-topo\">" +
         "<strong>Treino de hoje · " + resolvidos + "/" + exercicios.length + " feitos</strong>" +
         (proximo
-          ? "<button type=\"button\" class=\"link-proximo\" data-ir-proximo=\"" + proximo.id + "\">Próximo: " + esc(proximo.name) + " ↓</button>"
+          ? "<button type=\"button\" class=\"link-proximo\" data-ir-proximo=\"" + proximo.id + "\" aria-label=\"Ir para o próximo exercício pendente: " + esc(proximo.name) + "\">Próximo: " + esc(proximo.name) + " ↓</button>"
           : "") +
         "</div><div class=\"progresso-barra\"><div style=\"width:" + pct + "%\"></div></div></div>";
       if (resolvidos >= exercicios.length) {
@@ -793,6 +795,9 @@ function renderExercicios() {
           (recs.length ? "<span>Recordes do dia: " + recs.map((r) => esc(r.nome) + " " + fmtKgCurto(r.kg) + "kg" + (r.perSide ? " c" : "")).join(" · ") + "</span>" : "") +
           "<button type=\"button\" class=\"btn btn-mini\" data-copiar-resumo>Copiar resumo</button></div>";
       }
+    }
+    if (!exercicios.length) {
+      html += "<div class=\"card\"><p class=\"vazio\">Nenhum exercício neste dia ainda. Use o botão <strong>Adicionar exercício</strong> no final para montar o treino.</p></div>";
     }
     html += listaExerciciosHtml(exercicios, proximoId);
     html += "<button type=\"button\" class=\"btn btn-grande btn-add-ex\" data-ex-adicionar>+ Adicionar exercício em " + diaInfo(diaSelecionado).nome.toLowerCase() + "</button>";
@@ -842,8 +847,8 @@ function renderExercicios() {
       ta.remove();
     }
   });
-  const btnAdd = wrap.querySelector("[data-ex-adicionar]");
-  if (btnAdd) btnAdd.addEventListener("click", () => abrirExercicio(null));
+  wrap.querySelectorAll("[data-ex-adicionar]").forEach((b) =>
+    b.addEventListener("click", () => abrirExercicio(null)));
 }
 
 function moverExercicio(exerciseId, delta) {
@@ -980,21 +985,21 @@ function renderProgresso() {
   const volumeTotal = todasFeitas.reduce((a, s) => a + volumeSessao(s), 0);
   const repsTotal = todasFeitas.reduce((a, s) => a + s.reps.reduce((x, r) => x + (Number(r) || 0), 0), 0);
 
-  let html = "<div class=\"card programa-card\">" +
-    "<strong>Semana S" + semanaAtual + " do programa</strong>" +
-    "<span>" + fmtDataCurta(faixaAtual.ini) + " a " + fmtDataCurta(faixaAtual.fim) +
-    " · Semana 1 começou em " + fmtData(state.programStart) + "</span>" +
-    "<label>Início da Semana 1<span class=\"meta-linha\">" +
-    "<input id=\"programa-inicio\" type=\"date\" value=\"" + esc(state.programStart) + "\">" +
-    "<button type=\"button\" class=\"btn btn-mini\" id=\"btn-programa-inicio\">Salvar</button></span></label>" +
-    "</div>" +
+  const prontosUp = exerciciosCanonicos().filter((ex) => {
+    const f = ultimaRealizada(ex.id);
+    return f && estadoProgressao(ex, f).decisao === "up";
+  }).length;
+  $("#stats-contexto").textContent = "Semana " + semanaAtual + " do programa · Semana 1 começou em " + fmtData(state.programStart);
+  $("#stats-sub").textContent = fmtDataCurta(faixaAtual.ini) + " a " + fmtDataCurta(faixaAtual.fim) +
+    " · " + todasFeitas.length + " sessões registradas";
+  let html =
     "<div class=\"stats-grid\">" +
     "<div class=\"card stat\"><strong>" + diasComTreino(7) + "</strong><span>treinos · 7 dias</span></div>" +
-    "<div class=\"card stat\"><strong>" + diasComTreino(30) + "</strong><span>treinos · 30 dias</span></div>" +
-    "<div class=\"card stat\"><strong>" + fmtVolume(volSemanaAtual) + "</strong><span>volume da S" + semanaAtual + "</span></div>" +
-    "<div class=\"card stat\"><strong>" + sequencia + (sequencia === 1 ? " semana" : " semanas") + "</strong><span>sequência treinando</span></div>" +
+    "<div class=\"card stat\"><strong>" + fmtVolume(volSemanaAtual) + "</strong><span>volume S" + semanaAtual + "</span></div>" +
+    "<div class=\"card stat\"><strong>" + sequencia + (sequencia === 1 ? " semana" : " semanas") + "</strong><span>sequência</span></div>" +
+    "<div class=\"card stat\"><strong>" + prontosUp + "</strong><span>prontos ↑</span></div>" +
     "</div>" +
-    "<div class=\"card\"><p class=\"ultima\">Total geral: <strong>" + todasFeitas.length + " sessões</strong> · " +
+    "<div class=\"card\"><h4 class=\"cartao-titulo\">Total geral</h4><p class=\"ultima\"><strong>" + todasFeitas.length + " sessões</strong> · " +
     "<strong>" + fmtVolume(volumeTotal) + "</strong> · <strong>" + repsTotal.toLocaleString("pt-BR") + " reps</strong></p>" +
     (semData ? "<p class=\"sugestao\">" + semData + " sessões antigas sem data são posicionadas nas semanas pelo número S de cada dia (S1 na Semana 1, S2 na Semana 2…).</p>" : "") +
     (antesPrograma ? "<p class=\"sugestao\">" + antesPrograma + " sessões com data anterior ao início do programa também ficam fora das semanas.</p>" : "") +
@@ -1018,6 +1023,24 @@ function renderProgresso() {
   }
   html += "</div>";
 
+  // Volume por grupo na semana atual do programa
+  const volPorGrupo = new Map();
+  for (const s of sessoesSemanaAtual) {
+    const exG = exercicioPorId(s.exerciseId);
+    if (!exG) continue;
+    volPorGrupo.set(exG.groupName, (volPorGrupo.get(exG.groupName) || 0) + volumeSessao(s));
+  }
+  const gruposVol = Array.from(volPorGrupo.entries()).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  html += "<h3 class=\"grupo-titulo\">Volume por grupo · S" + semanaAtual + "</h3>";
+  if (!gruposVol.length) {
+    html += "<div class=\"card\"><p class=\"vazio\">Nenhum volume registrado nesta semana ainda.</p></div>";
+  } else {
+    const maxVol = gruposVol[0][1];
+    html += "<div class=\"card\">" + gruposVol.map(([g, v]) =>
+      "<div class=\"grupo-vol\"><div class=\"grupo-vol-topo\"><strong>" + esc(g) + "</strong><span>" + fmtVolume(v) + "</span></div>" +
+      "<div class=\"meta-barra\"><div style=\"width:" + Math.round(v / maxVol * 100) + "%\"></div></div></div>").join("") + "</div>";
+  }
+
   // Recordes pessoais (exercícios repetidos contam uma vez, histórico unificado)
   const canonicos = exerciciosCanonicos();
   const recordes = canonicos
@@ -1025,7 +1048,7 @@ function renderProgresso() {
     .filter((r) => r.rec)
     .sort((a, b) => b.rec.loadKg - a.rec.loadKg)
     .slice(0, 8);
-  html += "<h3 class=\"grupo-titulo\">Recordes pessoais</h3>";
+  html += "<h3 class=\"grupo-titulo\">Recordes</h3>";
   if (!recordes.length) html += "<div class=\"card\"><p class=\"vazio\">Sem cargas registradas ainda.</p></div>";
   for (const { ex, rec } of recordes) {
     html += "<article class=\"card progresso-item\" data-ir=\"" + ex.dayKey + "\">" +
@@ -1115,14 +1138,7 @@ function renderProgresso() {
     renderBuscaStats();
   });
   renderBuscaStats();
-  const btnPrograma = wrap.querySelector("#btn-programa-inicio");
-  if (btnPrograma) btnPrograma.addEventListener("click", () => {
-    const v = wrap.querySelector("#programa-inicio").value;
-    if (!dataValidaISO(v)) { mostrarToast("Data inválida para o início do programa."); return; }
-    state.programStart = v;
-    if (saveState()) { renderProgresso(); mostrarToast("Início do programa salvo ✓"); }
-    else mostrarToast("Não consegui salvar neste aparelho.");
-  });
+
 }
 
 
@@ -1205,7 +1221,7 @@ function renderBuscaStats() {
   const feita = ultimaRealizada(ex.id);
   const rmAtual = feita ? umRM(feita) : null;
   const rmMelhor = melhor1RM(ex.id);
-  detEl.innerHTML = "<h4 class=\"hist-titulo\">" + esc(ex.name) + "</h4>" +
+  detEl.innerHTML = "<h4 class=\"cartao-titulo\">" + esc(ex.name) + "</h4>" +
     "<p class=\"ultima\">Última: <strong>" + (feita ? esc(fmtSessao(feita)) : "sem registro") + "</strong>" +
     (rmAtual != null ? " · 1RM estimado: <strong>" + fmtKg(rmAtual) + "</strong>" : "") +
     (rmMelhor != null ? " · melhor 1RM: <strong>" + fmtKg(rmMelhor) + "</strong>" : "") + "</p>" +
@@ -1229,39 +1245,56 @@ function renderPeso() {
   const ultimo = ultimoPeso();
   const v7 = variacaoPeso(7), v30 = variacaoPeso(30);
   const streak = sequenciaPesos();
-  let html = "<div class=\"card\">";
+  $("#peso-contexto").textContent = ultimo
+    ? "Último registro: " + fmtKg(ultimo.kg) + " · média 7 dias " + fmtKg(mediaMovel7(ultimo))
+    : "Pesagem diária";
+  $("#peso-sub").textContent = ultimo
+    ? "Sequência de " + streak + (streak === 1 ? " dia" : " dias") + " se pesando · média de 7 dias " + fmtKg(mediaMovel7(ultimo))
+    : "Registre a pesagem de hoje para começar a média de 7 dias";
+  // 1) Registrar peso (topo, uso diário)
+  let html = "<div class=\"card\">" +
+    "<h4 class=\"cartao-titulo\">Pesagem de hoje</h4>" +
+    (ultimo && ultimo.date === hojeISO()
+      ? "<p class=\"ultima\">Hoje: <strong>" + fmtKg(ultimo.kg) + "</strong></p>"
+      : "<p class=\"vazio\">Nenhuma pesagem hoje ainda.</p>") +
+    "<div class=\"acoes-linha\"><button type=\"button\" class=\"btn btn-primario\" id=\"btn-peso-aba\">Registrar peso</button></div></div>";
   if (ultimo) {
-    html += "<p class=\"ultima\">Atual: <strong>" + fmtKg(ultimo.kg) + "</strong> <span class=\"muted\">(" + fmtData(ultimo.date) + ")</span></p>" +
-      "<p class=\"sugestao\">Média de 7 dias: <strong>" + fmtKg(mediaMovel7(ultimo)) + "</strong>" +
-      (v7 != null ? " · 7 dias: " + fmtVariacao(v7) : "") +
-      (v30 != null ? " · 30 dias: " + fmtVariacao(v30) : "") + "</p>" +
-      "<p class=\"sugestao\">Sequência se pesando: <strong>" + streak + (streak === 1 ? " dia" : " dias") + "</strong></p>" +
+    // 2) Indicadores
+    html += "<div class=\"stats-grid\">" +
+      "<div class=\"card stat\"><strong>" + fmtKg(ultimo.kg) + "</strong><span>atual</span></div>" +
+      "<div class=\"card stat\"><strong>" + fmtKg(mediaMovel7(ultimo)) + "</strong><span>média 7 dias</span></div>" +
+      "<div class=\"card stat\"><strong>" + (v7 != null ? fmtVariacao(v7) : "—") + "</strong><span>variação 7 dias</span></div>" +
+      "<div class=\"card stat\"><strong>" + streak + (streak === 1 ? " dia" : " dias") + "</strong><span>sequência</span></div>" +
+      "</div>" +
+      (v30 != null ? "<p class=\"sugestao\">Variação em 30 dias: <strong>" + fmtVariacao(v30) + "</strong></p>" : "");
+    // 3) Tendência
+    html += "<h3 class=\"grupo-titulo\">Tendência</h3><div class=\"card\">" +
       "<div class=\"cfg-segmentos periodo-peso\" role=\"group\" aria-label=\"Período do gráfico\">" +
       [30, 90, 365].map((p) => "<button type=\"button\" class=\"cfg-seg" + (periodoPeso === p ? " ativa" : "") +
         "\" data-periodo-peso=\"" + p + "\">" + p + " dias</button>").join("") + "</div>" +
-      graficoPeso(periodoPeso);
-    if (state.weightGoalKg) {
-      const primeiro = pesosOrdenados()[0].kg;
-      const total = primeiro - state.weightGoalKg;
-      const feito = primeiro - ultimo.kg;
-      const pct = total !== 0 ? Math.max(0, Math.min(100, Math.round(feito / total * 100))) : 0;
-      const falta = Math.abs(ultimo.kg - state.weightGoalKg);
-      html += "<p class=\"sugestao\">Meta: <strong>" + fmtKg(state.weightGoalKg) + "</strong> · " +
-        (falta < 0.05 ? "meta atingida ✓" : "faltam " + fmtKg(falta)) + " (" + pct + "%)</p>" +
-        "<div class=\"meta-barra\"><div style=\"width:" + pct + "%\"></div></div>";
-    }
-  } else {
-    html += "<p class=\"vazio\">Nenhum peso registrado ainda.</p>";
+      graficoPeso(periodoPeso) + "</div>";
   }
-  html += "<div class=\"acoes-linha\"><button type=\"button\" class=\"btn btn-primario\" id=\"btn-peso-aba\">Registrar peso</button></div>" +
-    "<label>Meta de peso (kg, opcional)<span class=\"meta-linha\">" +
+  // 4) Meta
+  html += "<h3 class=\"grupo-titulo\">Meta</h3><div class=\"card\">";
+  if (ultimo && state.weightGoalKg) {
+    const primeiro = pesosOrdenados()[0].kg;
+    const total = primeiro - state.weightGoalKg;
+    const feito = primeiro - ultimo.kg;
+    const pct = total !== 0 ? Math.max(0, Math.min(100, Math.round(feito / total * 100))) : 0;
+    const falta = Math.abs(ultimo.kg - state.weightGoalKg);
+    html += "<p class=\"sugestao\">Meta: <strong>" + fmtKg(state.weightGoalKg) + "</strong> · " +
+      (falta < 0.05 ? "meta atingida ✓" : "faltam " + fmtKg(falta)) + " (" + pct + "%)</p>" +
+      "<div class=\"meta-barra\"><div style=\"width:" + pct + "%\"></div></div>";
+  }
+  html += "<label>Meta de peso (kg, opcional)<span class=\"meta-linha\">" +
     "<input id=\"meta-peso\" type=\"number\" inputmode=\"decimal\" step=\"0.1\" min=\"20\" max=\"400\" placeholder=\"Ex.: 80\" value=\"" +
     (state.weightGoalKg || "") + "\">" +
     "<button type=\"button\" class=\"btn btn-mini\" id=\"btn-meta-peso\">Salvar meta</button></span></label>" +
     "</div>";
+  // 5) Histórico
   const pesos = pesosOrdenados().slice().reverse();
   if (pesos.length) {
-    html += "<div class=\"card\"><h4 class=\"hist-titulo\">Histórico de peso</h4>";
+    html += "<h3 class=\"grupo-titulo\">Histórico de pesagens</h3><div class=\"card\">";
     for (const w of pesos.slice(0, 30)) {
       html += "<div class=\"hist-item\"><div><strong>" + fmtKg(w.kg) + "</strong> <span class=\"muted\">" + fmtData(w.date) + "</span>" +
         (w.note ? "<span class=\"obs\">" + esc(w.note) + "</span>" : "") +
@@ -1322,6 +1355,8 @@ document.querySelectorAll("[data-incremento]").forEach((b) =>
 
 function renderDados() {
   renderConfiguracoes();
+  const inpPrograma = $("#programa-inicio");
+  if (inpPrograma && inpPrograma.value !== state.programStart) inpPrograma.value = state.programStart;
   $("#dados-resumo").innerHTML =
     "<strong>" + state.exercises.length + " exercícios</strong> · <strong>" +
     state.sessions.length + " sessões</strong> · <strong>" + state.weights.length +
@@ -2018,6 +2053,13 @@ function validarBackup(obj) {
   return normalizarEstado(obj);
 }
 
+$("#btn-programa-inicio").addEventListener("click", () => {
+  const v = $("#programa-inicio").value;
+  if (!dataValidaISO(v)) { mostrarToast("Data inválida para o início do programa."); return; }
+  state.programStart = v;
+  if (saveState()) { render(); mostrarToast("Início do programa salvo ✓"); }
+  else mostrarToast("Não consegui salvar neste aparelho.");
+});
 $("#btn-exportar").addEventListener("click", async () => {
   const texto = JSON.stringify(montarBackup(), null, 2);
   const nome = "treino-backup-" + new Date().toISOString().slice(0, 10) + ".json";
@@ -2215,7 +2257,6 @@ function fecharDia() {
   document.body.style.overflow = "";
 }
 $("#btn-editar-dia").addEventListener("click", abrirDia);
-$("#btn-add-ex-topo").addEventListener("click", () => abrirExercicio(null));
 
 // ---------- Folha de configurações ----------
 function abrirConfiguracoes() {
